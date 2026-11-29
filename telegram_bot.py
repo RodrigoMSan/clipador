@@ -482,7 +482,7 @@ def decidir(cb):
 
     if acao == "gw":
         banco.definir_meta("gancho_pendente", vid)
-        avisar(f"Mande o gancho do vídeo #{vid} na próxima mensagem (até 40 letras, em português, "
+        avisar(f"Mande o gancho do vídeo #{vid} na próxima mensagem (até 44 letras, em português, "
                "sem mentir sobre o que acontece no corte).", chat)
         return ""
 

@@ -6,7 +6,7 @@ As opções prometem o que vem, sem mentir: nada de inventar fato que não está
 """
 from config import nome, texto_proibido, titulo_bom
 
-MAX = 40  # o gancho ocupa até 2 linhas na tela
+MAX = 44  # o gancho ocupa até 3 linhas na tela (com 3, a letra diminui)
 
 
 def _curto(t):

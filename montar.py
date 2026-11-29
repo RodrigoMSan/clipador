@@ -1,7 +1,10 @@
 """Montagem: escolhe clipes, baixa, monta no padrão 9:16 e junta num vídeo só.
 
-Padrão: facecam no topo (1080x640), gameplay embaixo (1080x1280),
-crédito do streamer e tela final com o nosso @.
+Padrão (29/11/2026, pesquisa de retenção): facecam maior no topo (1080x760), gameplay embaixo
+(1080x1160), um assunto por vídeo (clipes da mesma live), o 1º clipe começa no pico da reação,
+zoom rápido na facecam nos gritos, contador "2/3" e título curto em cada troca, efeito sonoro
+leve nas trocas, nosso @ pequeno num canto e nada de tela final: o vídeo termina no auge e emenda
+no começo (loop).
 """
 import json
 import subprocess
@@ -14,13 +17,23 @@ import cv2
 
 import banco
 from progresso import SemProgresso
-from config import (BASE, BRUTOS, CLIPE_MIN, DURACAO_MAX, DURACAO_MIN, FACECAM_SO_NO_CANTO, FONTE,
-                    NOSSO_ARROBA, PRONTOS, TELA_FINAL_SEG, campeonato, credito, hashtags,
-                    info, titulo_bom)
+from config import (BASE, BRUTOS, CLIPE_MIN, DADOS, DURACAO_MAX, DURACAO_MIN, FACECAM_SO_NO_CANTO,
+                    FOLGA_CORTES, FONTE, NOSSO_ARROBA, PRONTOS, campeonato, credito,
+                    hashtags, info, titulo_bom)
 
 LARG, ALT = 1080, 1920
-CAM_ALT = 640
+CAM_ALT = 760  # 40% da tela: em corte de live o rosto (a reação) é o que prende
 JOGO_ALT = ALT - CAM_ALT
+# Sem facecam: o quadro 16:9 inteiro fica no meio (1080x608), com fundo desfocado
+MEIO_ALT = LARG * 9 // 16
+MEIO_TOPO = (ALT - MEIO_ALT) // 2
+AMARELO = "0xFFE500"
+ZOOM = 1.15        # zoom rápido na facecam nos picos de reação
+ZOOM_ANTES, ZOOM_DEPOIS = 0.5, 0.9
+TITULO_SEG = 2.5   # quanto tempo o título curto de cada troca fica na tela
+CREDITO_SEG = 3.0
+# Marca que o editar.py lê: vídeo sem tela final e onde cada clipe termina (para a versão curta)
+VERSAO = "clipador:v2"
 FPS = 30
 VIDEO_OPTS = ["-c:v", "libx264", "-preset", "medium", "-crf", "21",
               "-maxrate", "3800k", "-bufsize", "7600k", "-pix_fmt", "yuv420p", "-r", str(FPS)]
@@ -57,17 +70,36 @@ def duracao(arquivo):
 
 # ---------- 1. escolher clipes ----------
 
-def escolher_clipes(streamer):
-    """Pega os clipes livres mais vistos até a soma ficar entre DURACAO_MIN e DURACAO_MAX."""
+def _juntar(lista):
+    """Clipes da lista (já em ordem de views) até a soma passar do alvo, sem estourar o máximo."""
+    alvo, maximo = DURACAO_MIN + FOLGA_CORTES, DURACAO_MAX + FOLGA_CORTES
     escolhidos, total = [], 0.0
-    for c in banco.clipes_livres(streamer):
-        if c["duracao"] < CLIPE_MIN or total + c["duracao"] > DURACAO_MAX:
+    for c in lista:
+        if total + c["duracao"] > maximo:
             continue
         escolhidos.append(c)
         total += c["duracao"]
-        if total >= DURACAO_MIN:
+        if total >= alvo:
+            return escolhidos
+    return None
+
+
+def escolher_clipes(streamer):
+    """Um assunto por vídeo: tenta juntar clipes da mesma live (mesmo dia), começando pelo dia do clipe
+    mais visto. Clipes sem ligação viram um ponto de saída a cada troca. Se nenhum dia tem clipes
+    que bastem, cai na mistura dos mais vistos (como antes)."""
+    livres = [c for c in banco.clipes_livres(streamer) if c["duracao"] >= CLIPE_MIN]
+    por_dia = {}
+    for c in livres:
+        if c["data"]:
+            por_dia.setdefault(c["data"], []).append(c)
+    escolhidos = None
+    for dia in dict.fromkeys(c["data"] for c in livres if c["data"]):
+        escolhidos = _juntar(por_dia[dia])
+        if escolhidos:
             break
-    if total < DURACAO_MIN:
+    escolhidos = escolhidos or _juntar(livres)
+    if not escolhidos:
         return None
     # Mais forte primeiro, segundo mais forte por último
     if len(escolhidos) > 2:
@@ -168,59 +200,172 @@ def recorte_jogo(cam, w, h):
     return x0, 0, jw, h
 
 
-# ---------- 4. montar cada clipe no padrão ----------
+# ---------- 4. ler o áudio: onde estão as reações ----------
+
+def volume_por_tempo(arquivo):
+    """Volume (loudness momentânea, LUFS) a cada 0,1 s: [(t, volume)]. Sem áudio, lista vazia."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-i", str(arquivo), "-vn",
+                        "-af", "ebur128=metadata=1,ametadata=print:key=lavfi.r128.M:file=-", "-f", "null", "-"],
+                       capture_output=True, text=True, cwd=BASE)
+    tempos = [float(x) for x in re.findall(r"pts_time:([\d.]+)", r.stdout)]
+    volumes = [float(x) for x in re.findall(r"lavfi\.r128\.M=(-?[\d.]+)", r.stdout)]
+    return list(zip(tempos, volumes))
+
+
+def _com_som(pontos):
+    return [(t, m) for t, m in pontos if m > -60]
+
+
+def inicio_no_pico(pontos, dur, antes=1.0, max_frac=0.4):
+    """Onde começar o clipe: ~1 s antes da primeira reação forte (grito, risada), para o vídeo abrir
+    no meio da ação. Nunca corta mais que 40% do clipe; lead-in curto (< 0,5 s) fica como está."""
+    validos = _com_som(pontos)
+    if not validos:
+        return 0.0
+    teto = max(m for _, m in validos)
+    for t, m in validos:
+        if m >= teto - 6:
+            ini = min(max(0.0, t - 0.4 - antes), dur * max_frac)  # t é o fim da janela de 0,4 s
+            return round(ini, 2) if ini >= 0.5 else 0.0
+    return 0.0
+
+
+def picos(pontos, faixa_db=4, intervalo=3.0, maximo=3):
+    """Até 3 momentos mais altos do clipe, a pelo menos 3 s um do outro (para o zoom na facecam)."""
+    validos = _com_som(pontos)
+    if not validos:
+        return []
+    teto = max(m for _, m in validos)
+    escolhidos = []
+    for t, m in sorted(validos, key=lambda x: -x[1]):
+        if m < teto - faixa_db or len(escolhidos) >= maximo:
+            break
+        if all(abs(t - e) >= intervalo for e in escolhidos):
+            escolhidos.append(t - 0.2)  # meio da janela
+    return sorted(escolhidos)
+
+
+# ---------- 5. montar cada clipe no padrão ----------
 
 def _texto(t):
-    return t.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’")
+    return (t.replace("\\", "\\\\").replace(":", "\\:").replace("'", "’")
+            .replace("%", ""))
 
 
-def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando"):
+def _linhas(t, largura=20, maximo=2):
+    linhas, atual = [], ""
+    for p in " ".join(t.split()).upper().split():
+        if atual and len(atual) + 1 + len(p) > largura:
+            linhas.append(atual)
+            atual = p
+        else:
+            atual = f"{atual} {p}".strip()
+    if atual:
+        linhas.append(atual)
+    return linhas[:maximo]
+
+
+def _desenhar(texto, x, y, tamanho, cor="white", caixa=None, ate=None, alfa=1.0):
+    # sem caixa amarela: fundo escuro discreto, para ler por cima de qualquer overlay da live
+    extra = f":box=1:boxcolor={caixa}:boxborderw=14" if caixa else ":box=1:boxcolor=black@0.5:boxborderw=8"
+    quando = f":enable='lt(t,{ate})'" if ate else ""
+    return (f"drawtext=fontfile='{FONTE}':text='{_texto(texto)}':fontsize={tamanho}:fontcolor={cor}@{alfa}"
+            f"{extra}:x={x}:y={y}{quando}")
+
+
+def textos_do_clipe(streamer, topo_jogo, ordem=None, total=None, titulo=None):
+    """Marca d'água do @, crédito curto, contador "2/3" e título curto da troca.
+    Tudo fica na faixa de baixo da facecam ou no alto do jogo: longe dos botões das redes e fora da
+    faixa do lower do Paulinho (y 1040 a 1240)."""
+    y_faixa = topo_jogo - 62
+    filtros = [_desenhar(NOSSO_ARROBA, "w-text_w-40", y_faixa, 34, alfa=0.8)]
+    x_credito = 40
+    if total and total > 1:
+        filtros.append(_desenhar(f"{ordem}/{total}", 40, y_faixa - 4, 40, cor="black", caixa=AMARELO))
+        x_credito = 160
+    filtros.append(_desenhar(credito(streamer), x_credito, y_faixa, 34, ate=CREDITO_SEG, alfa=0.9))
+    if titulo:
+        for i, linha in enumerate(_linhas(titulo)):
+            filtros.append(_desenhar(linha, "(w-text_w)/2", topo_jogo + 90 + i * 84, 58, cor="black",
+                                     caixa=AMARELO, ate=TITULO_SEG))
+    return ",".join(filtros)
+
+
+def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando", inicio=0.0, ordem=None, total=None,
+                 titulo=None, pontos=None):
+    """Monta um clipe no 9:16. inicio: de onde começar (pico da reação); ordem/total: contador;
+    titulo: texto curto da troca (do 2º clipe em diante); pontos: volume_por_tempo(bruto)."""
     cap = cv2.VideoCapture(str(bruto))
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     cap.release()
     rosto = detectar_rosto(bruto)
     if rosto and streamer in FACECAM_SO_NO_CANTO and not rosto_no_canto(rosto, w):
         rosto = None
-    credito = (f"drawtext=fontfile='{FONTE}':text='{_texto(credito(streamer))}':"
-               f"fontsize=38:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=12:x=(w-text_w)/2:y={CAM_ALT + 24}")
+    dur = duracao(bruto) - inicio
     if rosto:
         cam = recorte_cam(rosto, w, h)
         jx, jy, jw, jh = recorte_jogo(cam, w, h)
         cx, cy, cw, ch = cam
+        textos = textos_do_clipe(streamer, CAM_ALT, ordem, total, titulo)
+        janelas = [(max(0.0, p - inicio - ZOOM_ANTES), p - inicio + ZOOM_DEPOIS)
+                   for p in picos(pontos or []) if p - inicio > 0]
+        if janelas:
+            quando = "+".join(f"between(t,{a:.2f},{b:.2f})" for a, b in janelas)
+            zw, zh = int(LARG * ZOOM) // 2 * 2, int(CAM_ALT * ZOOM) // 2 * 2
+            facecam = (f"[a]crop={cw}:{ch}:{cx}:{cy},scale={LARG}:{CAM_ALT},split=2[c1][c2];"
+                       f"[c2]scale={zw}:{zh},crop={LARG}:{CAM_ALT}[cz];"
+                       f"[c1][cz]overlay=0:0:enable='{quando}'[cam];")
+        else:
+            facecam = f"[a]crop={cw}:{ch}:{cx}:{cy},scale={LARG}:{CAM_ALT}[cam];"
         filtro = (
-            f"[0:v]split=2[a][b];"
-            f"[a]crop={cw}:{ch}:{cx}:{cy},scale={LARG}:{CAM_ALT}[cam];"
+            f"[0:v]split=2[a][b];{facecam}"
             f"[b]crop={jw}:{jh}:{jx}:{jy},scale={LARG}:{JOGO_ALT}[jogo];"
             f"[cam][jogo]vstack,drawbox=x=0:y={CAM_ALT - 3}:w={LARG}:h=6:color=black@0.9:t=fill,"
-            f"{credito},setsar=1,fps={FPS}[v]"
+            f"{textos},setsar=1,fps={FPS}[v]"
         )
-        layout = "facecam"
+        layout = "facecam" + (f" (zoom em {len(janelas)} picos)" if janelas else "")
     else:
         # Sem webcam visível: quadro inteiro no meio, fundo desfocado
+        textos = textos_do_clipe(streamer, MEIO_TOPO, ordem, total, titulo)
         filtro = (
             f"[0:v]split=2[a][b];"
             f"[a]scale=-2:{ALT},crop={LARG}:{ALT},boxblur=30:3,eq=brightness=-0.15[fundo];"
-            f"[b]scale={LARG}:-2[meio];"
-            f"[fundo][meio]overlay=0:(H-h)/2,"
-            f"{credito.replace(f'y={CAM_ALT + 24}', 'y=(h/2)-(1080*h/1920/2)-70')},setsar=1,fps={FPS}[v]"
+            f"[b]scale={LARG}:{MEIO_ALT}[meio];"
+            f"[fundo][meio]overlay=0:{MEIO_TOPO},{textos},setsar=1,fps={FPS}[v]"
         )
         layout = "sem facecam"
-    rodar_ffmpeg(["ffmpeg", "-y", "-loglevel", "error", "-i", str(bruto), "-filter_complex", filtro,
+    rodar_ffmpeg(["ffmpeg", "-y", "-loglevel", "error", *(["-ss", f"{inicio:.2f}"] if inicio else []),
+                  "-i", str(bruto), "-filter_complex", filtro,
                   "-map", "[v]", "-map", "0:a?", *VIDEO_OPTS, *AUDIO_OPTS, str(saida)],
-                 duracao(bruto), prog or (lambda *a: None), etapa)
-    return layout
+                 dur, prog or (lambda *a: None), etapa)
+    return layout + (f", começa em {inicio:.1f}s" if inicio else "")
 
 
-def tela_final(saida):
-    t1 = (f"drawtext=fontfile='{FONTE}':text='{_texto(NOSSO_ARROBA)}':fontsize=110:fontcolor=white:"
-          f"x=(w-text_w)/2:y=(h-text_h)/2-40")
-    t2 = (f"drawtext=fontfile='{FONTE}':text='Siga para mais clipes':fontsize=48:fontcolor=white@0.8:"
-          f"x=(w-text_w)/2:y=(h/2)+70")
-    rodar(["ffmpeg", "-y", "-loglevel", "error",
-           "-f", "lavfi", "-i", f"color=c=0x111111:s={LARG}x{ALT}:d={TELA_FINAL_SEG}:r={FPS}",
-           "-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo",
-           "-vf", f"{t1},{t2},fade=t=in:st=0:d=0.3", "-t", str(TELA_FINAL_SEG),
-           *VIDEO_OPTS, *AUDIO_OPTS, "-shortest", str(saida)])
+def som_de_transicao():
+    """Whoosh curto e neutro, feito aqui mesmo com ruído filtrado (sem direitos autorais de ninguém)."""
+    arq = DADOS / "whoosh.wav"
+    if not arq.exists():
+        rodar(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=d=0.45:c=pink:a=0.6",
+               "-af", "highpass=f=500,lowpass=f=6000,afade=t=in:d=0.2,afade=t=out:st=0.2:d=0.25,volume=0.5",
+               "-ar", "48000", "-ac", "2", str(arq)])
+    return arq
+
+
+def com_transicoes(entrada, trocas, saida, cortes):
+    """Mistura o whoosh em cada troca de clipe e grava a marca VERSAO com o fim de cada clipe."""
+    marca = ["-metadata", f"comment={VERSAO};cortes=" + ",".join(f"{c:.2f}" for c in cortes)]
+    if not trocas:
+        rodar(["ffmpeg", "-y", "-loglevel", "error", "-i", str(entrada), "-c", "copy", *marca,
+               "-movflags", "+faststart", str(saida)])
+        return
+    n = len(trocas)
+    partes = "".join(f"[w{i}]adelay={int(max(0, t - 0.2) * 1000)}:all=1[d{i}];" for i, t in enumerate(trocas))
+    filtro = (f"[1:a]asplit={n}" + "".join(f"[w{i}]" for i in range(n)) + ";" + partes +
+              "[0:a]" + "".join(f"[d{i}]" for i in range(n)) +
+              f"amix=inputs={n + 1}:duration=first:normalize=0[a]")
+    rodar(["ffmpeg", "-y", "-loglevel", "error", "-i", str(entrada), "-i", str(som_de_transicao()),
+           "-filter_complex", filtro, "-map", "0:v", "-map", "[a]", "-c:v", "copy", *AUDIO_OPTS, *marca,
+           "-movflags", "+faststart", str(saida)])
 
 
 def _garantir_audio(arquivo, tmp):
@@ -272,43 +417,44 @@ def gerar_video(streamer, prog=None):
         print(f"{streamer}: clipes livres insuficientes para passar de {DURACAO_MIN}s")
         return None
     n = len(clipes)
-    fatia = 90 / n  # 0–90% para os clipes, 90–100% para tela final e junção
+    fatia = 88 / n  # 0–88% para os clipes, o resto para lower, transições e junção
     with tempfile.TemporaryDirectory() as tmp:
-        partes, layouts = [], []
+        partes, layouts, cortes = [], [], []
         for i, c in enumerate(clipes):
             ini = i * fatia
             baixar(c, lambda p, e: prog(ini + fatia * 0.3 * p / 100, e),
                    f"Baixando clipe {i + 1} de {n}")
             prog(ini + fatia * 0.3, f"Montando clipe {i + 1} de {n} no 9:16")
+            bruto = BRUTOS / f"{c['id']}.mp4"
+            pontos = volume_por_tempo(bruto)
+            inicio = inicio_no_pico(pontos, duracao(bruto)) if i == 0 else 0.0
+            titulo = c["titulo"] if i > 0 and titulo_bom(c["titulo"]) else None
             parte = Path(tmp) / f"{i:02d}.mp4"
-            layouts.append(montar_clipe(BRUTOS / f"{c['id']}.mp4", streamer, parte,
+            layouts.append(montar_clipe(bruto, streamer, parte,
                                         lambda p, e: prog(ini + fatia * (0.3 + 0.7 * p / 100), e),
-                                        f"Montando clipe {i + 1} de {n} no 9:16"))
+                                        f"Montando clipe {i + 1} de {n} no 9:16", inicio=inicio,
+                                        ordem=i + 1, total=n, titulo=titulo, pontos=pontos))
             partes.append(_garantir_audio(parte, tmp))
-        if info(streamer).get("lower"):
-            prog(90, "Colocando o lower do streamer")
-            lista = Path(tmp) / "clipes.txt"
-            lista.write_text("".join(f"file '{Path(p).as_posix()}'\n" for p in partes))
-            juntos, com_lower = Path(tmp) / "juntos.mp4", Path(tmp) / "com_lower.mp4"
-            rodar(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
-                   "-c", "copy", str(juntos)])
-            if aplicar_lower(juntos, streamer, com_lower):
-                partes = [com_lower]
-        prog(92, "Criando a tela final com o @")
-        fim = Path(tmp) / "fim.mp4"
-        tela_final(fim)
-        prog(96, "Juntando os clipes")
-        partes.append(fim)
-        lista = Path(tmp) / "lista.txt"
+            cortes.append((cortes[-1] if cortes else 0.0) + duracao(partes[-1]))
+        prog(90, "Juntando os clipes")
+        lista = Path(tmp) / "clipes.txt"
         lista.write_text("".join(f"file '{Path(p).as_posix()}'\n" for p in partes))
+        juntos = Path(tmp) / "juntos.mp4"
+        rodar(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
+               "-c", "copy", str(juntos)])
+        if info(streamer).get("lower"):
+            prog(92, "Colocando o lower do streamer")
+            com_lower = Path(tmp) / "com_lower.mp4"
+            if aplicar_lower(juntos, streamer, com_lower):
+                juntos = com_lower
+        prog(96, "Efeito sonoro nas trocas de clipe")
         nome = f"{streamer}_{'-'.join(c['id'][:6] for c in clipes)}.mp4"
         saida = PRONTOS / nome
-        rodar(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
-               "-c", "copy", "-movflags", "+faststart", str(saida)])
+        com_transicoes(juntos, cortes[:-1], saida, cortes)
     dur = duracao(saida)
     vid = banco.criar_video(streamer, clipes, saida, dur, legenda_sugerida(streamer, clipes))
     prog(100, f"Vídeo #{vid} pronto ({dur:.0f}s)")
-    print(f"Vídeo {vid}: {saida.name} ({dur:.0f}s, {len(clipes)} clipes, layouts: {', '.join(layouts)})")
+    print(f"Vídeo {vid}: {saida.name} ({dur:.0f}s, {len(clipes)} clipes, layouts: {'; '.join(layouts)})")
     return vid
 
 

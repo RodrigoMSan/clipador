@@ -21,6 +21,7 @@ from requests_toolbelt import MultipartEncoder, MultipartEncoderMonitor
 
 import banco
 import coletar
+import ganchos
 import montar
 import nuvem
 import metricool
@@ -28,7 +29,7 @@ import youtube
 from progresso import Progresso
 from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_HORARIO, POSTAR_DESDE, POSTAR_HORARIOS,
                     PRONTOS, STREAMERS,
-                    TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, campeonato, tags)
+                    TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, campeonato, tags, texto_proibido)
 
 API = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}"
 MOTIVOS = {
@@ -90,12 +91,31 @@ def avisar(texto, chat=None):
     chamar("sendMessage", chat_id=chat or TELEGRAM_CHAT_ID, text=texto)
 
 
+def sugestoes_gancho(vid):
+    v = banco.video(vid)
+    return ganchos.sugerir(v["streamer"], banco.clipes_do_video(vid)) if v else []
+
+
+def botoes_gancho(vid):
+    """Escolha do gancho (faixa amarela dos 3 primeiros segundos): 3 sugestões ou um escrito na hora."""
+    linhas = [[{"text": f"🪝 {g[:40]}", "callback_data": f"gc:{vid}:{k}"}]
+              for k, g in enumerate(sugestoes_gancho(vid))]
+    linhas.append([{"text": "✍️ Escrever o gancho", "callback_data": f"gw:{vid}"}])
+    return linhas
+
+
 def botoes_decisao(vid):
     return {"inline_keyboard": [
         [{"text": "✅ Aprovar", "callback_data": f"ap:{vid}"},
          {"text": "❌ Reprovar", "callback_data": f"rp:{vid}"}],
         [{"text": "✏️ Editar legenda", "callback_data": f"ed:{vid}"}],
+        *botoes_gancho(vid),
     ]}
+
+
+def botoes_atuais(v):
+    """Depois de aprovado só sobra a escolha do gancho (ele entra na hora de postar)."""
+    return {"inline_keyboard": botoes_gancho(v["id"])} if v["status"] == "aprovado" else botoes_decisao(v["id"])
 
 
 # Regras do campeonato que só dá para conferir olhando o vídeo
@@ -107,8 +127,12 @@ CONFERIR_CAMPEONATO = ("\n\n⚠️ Campeonato: aprove só se não aparece logo/m
 def texto_video(v):
     clipes = json.loads(v["clipes"])
     aviso = CONFERIR_CAMPEONATO if campeonato(v["streamer"]) else ""
-    return (f"🎬 Vídeo #{v['id']} · {v['streamer']} · {v['duracao']:.0f}s · {len(clipes)} clipes\n\n"
-            f"Legenda sugerida:\n{v['legenda'][:1024 - 200 - len(aviso)]}{aviso}")[:1024]
+    topo = "✅ APROVADO\n\n" if v.get("status") == "aprovado" else ""
+    gancho = (f"🪝 Gancho: {v['gancho']}" if v.get("gancho")
+              else "🪝 Gancho: escolha um abaixo (ou o bot escreve um na hora de postar)")
+    return (f"{topo}🎬 Vídeo #{v['id']} · {v['streamer']} · {v['duracao']:.0f}s · {len(clipes)} clipes\n"
+            f"{gancho}\n\n"
+            f"Legenda sugerida:\n{v['legenda'][:1024 - 320 - len(aviso)]}{aviso}")[:1024]
 
 
 def nova_barra(titulo, chat=None):
@@ -418,7 +442,8 @@ def decidir(cb):
         nuvem.salvar_estado(f"vídeo {vid} aprovado")
         link = f"\n\nArquivo para postar: {v['url']}" if v.get("url") else ""
         chamar("editMessageCaption", chat_id=chat, message_id=msg_id,
-               caption=(f"✅ APROVADO{link}\n\n{texto_video(banco.video(vid))}")[:1024])
+               caption=(f"{texto_video(banco.video(vid))}{link}")[:1024],
+               reply_markup={"inline_keyboard": botoes_gancho(vid)})
         em_fundo(publicar, vid, chat)
         return "Aprovado"
 
@@ -443,6 +468,24 @@ def decidir(cb):
                caption=f"❌ REPROVADO: {MOTIVOS.get(motivo, motivo)}\n\n{texto_video(v)}"[:1024])
         return "Reprovado"
 
+    if acao == "gc":
+        opcoes = sugestoes_gancho(vid)
+        k = int(resto.split(":")[1])
+        if k >= len(opcoes):
+            return "Opção não existe mais"
+        banco.atualizar_video(vid, gancho=opcoes[k])
+        nuvem.salvar_estado(f"gancho do vídeo {vid}")
+        v = banco.video(vid)
+        chamar("editMessageCaption", chat_id=chat, message_id=msg_id, caption=texto_video(v),
+               reply_markup=botoes_atuais(v))
+        return "Gancho escolhido"
+
+    if acao == "gw":
+        banco.definir_meta("gancho_pendente", vid)
+        avisar(f"Mande o gancho do vídeo #{vid} na próxima mensagem (até 40 letras, em português, "
+               "sem mentir sobre o que acontece no corte).", chat)
+        return ""
+
     if acao == "ed":
         banco.definir_meta("legenda_pendente", vid)
         avisar(f"Mande a nova legenda do vídeo #{vid} na próxima mensagem.", chat)
@@ -463,6 +506,23 @@ def tratar_mensagem(m):
         return
     if str(chat) != str(TELEGRAM_CHAT_ID):
         return  # ignora qualquer outro chat
+    gancho_pendente = banco.meta("gancho_pendente", "")
+    if gancho_pendente and not texto.startswith("/"):
+        vid = int(gancho_pendente)
+        banco.definir_meta("gancho_pendente", "")
+        v = banco.video(vid)
+        if texto_proibido(texto):
+            avisar("Esse gancho tem link ou menção a aposta/divulgação, que o campeonato proíbe. "
+                   "Toque em ✍️ de novo e mande outro.", chat)
+            return
+        banco.atualizar_video(vid, gancho=" ".join(texto.split())[:60])
+        nuvem.salvar_estado(f"gancho do vídeo {vid}")
+        v = banco.video(vid)
+        if v["telegram_msg"]:
+            chamar("editMessageCaption", chat_id=chat, message_id=v["telegram_msg"],
+                   caption=texto_video(v), reply_markup=botoes_atuais(v))
+        avisar(f"Gancho do vídeo #{vid}: {v['gancho']}", chat)
+        return
     pendente = banco.meta("legenda_pendente", "")
     if pendente and not texto.startswith("/"):
         vid = int(pendente)
@@ -472,7 +532,7 @@ def tratar_mensagem(m):
         v = banco.video(vid)
         if v["telegram_msg"]:
             chamar("editMessageCaption", chat_id=chat, message_id=v["telegram_msg"],
-                   caption=texto_video(v), reply_markup=botoes_decisao(vid))
+                   caption=texto_video(v), reply_markup=botoes_atuais(v))
         avisar(f"Legenda do vídeo #{vid} atualizada.", chat)
         return
     if texto.startswith("/gerar"):

@@ -7,6 +7,9 @@ banco (coluna youtube) e salva o estado de volta no ramo `estado`.
 
 Precisa de YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET e YOUTUBE_REFRESH_TOKEN no ambiente.
 Antes de enviar, aplica o acabamento "editado" (editar.py): corta pausas, gancho e legenda na tela.
+O gancho escolhido pelo Rodrigo no Telegram (coluna gancho) vale mais que o --gancho.
+Com CLIPADOR_CURTO_REDES (ex.: youtube,instagram,facebook) essas redes recebem a versão curta
+(só o clipe mais forte); o TikTok recebe sempre a longa.
 
 Uso:
   python postar_youtube.py --proximo                 mostra o próximo vídeo da fila (para escrever o gancho)
@@ -27,7 +30,7 @@ import requests
 import meta
 import midia
 import youtube
-from config import garantir_hashtags, limpar_texto, nome, tags, titulo_bom
+from config import CURTO_REDES, garantir_hashtags, limpar_texto, nome, tags, titulo_bom
 
 REPO = "https://github.com/RodrigoMSan/clipador"
 BASE = Path(__file__).resolve().parent
@@ -78,12 +81,12 @@ def _baixar(url, destino):
                 f.write(pedaco)
 
 
-def _editar(arquivo, gancho):
+def _editar(arquivo, gancho, streamer=None, curto=False):
     """Devolve o arquivo editado; se a edição falhar, segue com o original."""
     try:
         import editar
-        saida = arquivo.with_name(arquivo.stem + "_editado.mp4")
-        info = editar.editar(arquivo, saida, gancho)
+        saida = arquivo.with_name(arquivo.stem + ("_curto" if curto else "_editado") + ".mp4")
+        info = editar.editar(arquivo, saida, gancho, streamer=streamer, curto=curto)
         print(f"Edição: {info}")
         return saida, True
     except Exception as e:
@@ -128,8 +131,10 @@ def main():
             print("FILA_VAZIA: não há vídeo aprovado para postar.")
             return
         _, v, clipes = escolha
+    if v.get("gancho"):  # escolhido pelo Rodrigo no Telegram
+        gancho = v["gancho"]
     if "--proximo" in sys.argv:
-        print(f"PROXIMO: vídeo {v['id']}")
+        print(f"PROXIMO: vídeo {v['id']}" + (f" (gancho já escolhido: {v['gancho']})" if v.get("gancho") else ""))
         for c in sorted(clipes, key=lambda c: -(c["views"] or 0)):
             print(f"  clipe ({c['data']}, {c['views']} views): {c['titulo']}")
         print(f"  legenda: {v['legenda']!r}")
@@ -138,7 +143,7 @@ def main():
         sys.exit(f"O vídeo {v['id']} não tem link público.")
     original = pasta / f"video_{v['id']}.mp4"
     _baixar(v["url"], original)
-    arquivo, editado = _editar(original, gancho)
+    arquivo, editado = _editar(original, gancho, v["streamer"])
     if so_editar:
         url = midia.publicar_arquivo(arquivo, f"video_{v['id']}_editado.mp4") if editado else v["url"]
         print(f"LINK: {url}")
@@ -147,6 +152,15 @@ def main():
                                                      + (v["legenda"] or "")).replace("\n", " / "))
         return
     url_publica = midia.publicar_arquivo(arquivo, f"video_{v['id']}_editado.mp4") if editado else v["url"]
+    arquivo_curto, url_curta = arquivo, url_publica
+    if CURTO_REDES and editado:
+        curto, ok = _editar(original, gancho, v["streamer"], curto=True)
+        if ok:
+            arquivo_curto = curto
+            url_curta = midia.publicar_arquivo(curto, f"video_{v['id']}_curto.mp4")
+
+    def versao(rede):  # (arquivo, link público) da versão que vai para a rede
+        return (arquivo_curto, url_curta) if rede in CURTO_REDES else (arquivo, url_publica)
     # título: o clipe mais visto cujo título é legível (pelo menos 8 letras/números)
     por_views = sorted(clipes, key=lambda c: -(c["views"] or 0))
     legiveis = [c for c in por_views if titulo_bom(c["titulo"])]
@@ -170,7 +184,7 @@ def main():
     try:
         if ja_postado("youtube"):
             raise _JaPostado(v["youtube"])
-        link, privacidade = youtube.publicar(str(arquivo), titulo, descricao,
+        link, privacidade = youtube.publicar(str(versao("youtube")[0]), titulo, descricao,
                                              tags=tags(v["streamer"]))
         con.execute("UPDATE videos SET youtube=? WHERE id=?", (link, v["id"]))
         resultado.append(f"YouTube {link} ({privacidade})")
@@ -187,7 +201,7 @@ def main():
                 resultado.append(f"{rede.capitalize()} já postado antes, não repeti: {v[rede]}")
                 continue
             try:
-                link_rede = funcao(url_publica, legenda)
+                link_rede = funcao(versao(rede)[1], legenda)
                 con.execute(f"UPDATE videos SET {rede}=? WHERE id=?", (link_rede, v["id"]))
                 resultado.append(f"{rede.capitalize()} {link_rede}")
             except Exception as e:

@@ -159,7 +159,7 @@ def legenda_ass(lista, gancho, dur, streamer=None, antigo=False):
         ev.append(f"Dialogue: 0,{_t(0)},{_t(dur)},Marca,,0,0,0,,{_limpa(NOSSO_ARROBA)}")
     if gancho:
         texto = _quebrar(_limpa(gancho.upper()), largura=18)
-        menor = "\\fs60" if texto.count("\\N") >= 2 else ""  # 3 linhas: letra menor para não chegar no lower
+        menor = "\\fs56" if texto.count("\\N") >= 2 else ""  # 3 linhas: letra menor para não chegar no lower
         ev.append(f"Dialogue: 1,{_t(0)},{_t(min(GANCHO_SEG, dur))},Gancho,,0,0,0,,"
                   f"{{\\fad(0,200){menor}\\t(0,150,\\fscx108\\fscy108)\\t(150,300,\\fscx100\\fscy100)}}"
                   f"{texto}")

@@ -1,6 +1,6 @@
 # Clipador
 
-Busca os clipes mais vistos do streamer na Twitch, junta 3 a 6 clipes num vídeo de 65 a 90 segundos no padrão 9:16 (facecam em cima, gameplay embaixo, crédito do streamer e tela final com o nosso @) e envia no Telegram com os botões Aprovar, Reprovar e Editar legenda.
+Busca os clipes mais vistos do streamer na Twitch ou na Kick, junta 3 a 6 clipes num vídeo de 65 a 90 segundos no padrão 9:16 (facecam em cima, gameplay embaixo, crédito do streamer e tela final com o nosso @) e envia no Telegram com os botões Aprovar, Reprovar e Editar legenda.
 
 ## Rodar na nuvem (GitHub Actions, sem PC ligado)
 
@@ -62,6 +62,7 @@ Para mudar token, @ ou horários depois: abra o arquivo `.env` com o Bloco de No
 No chat do bot:
 
 - `/gerar` monta um vídeo novo do alanzoka e envia para aprovação. Uma mensagem com barra de progresso mostra cada etapa.
+- `/gerar paulinholokobr` monta um vídeo do Paulinho o Loko (clipes da Kick). Sem nome, sai do alanzoka.
 - `/gerar todos` monta todos os vídeos que o estoque de clipes permite (portfólio); `/gerar 5` monta 5. Se o turno acabar no meio, o próximo continua.
 - **Aprovar** move o vídeo para `dados/aprovados/`, de onde ele vai para a publicação.
 - **Reprovar** pede o motivo. "Corte ruim" devolve os clipes para uma nova montagem; os outros motivos descartam os clipes.
@@ -72,6 +73,22 @@ No chat do bot:
 - `/pausar` e `/retomar` desligam e ligam a geração automática.
 
 O bot só responde ao chat do `TELEGRAM_CHAT_ID`.
+
+## Streamers
+
+A lista fica em `STREAMERS_INFO`, no `config.py`. A chave é o canal (login) na plataforma, e cada streamer tem:
+
+- `plataforma`: `"twitch"` (busca pelo yt-dlp) ou `"kick"` (busca pela API pública da Kick);
+- `nome`: como aparece no título ("… | Paulinho o Loko #shorts");
+- `hashtags`: entram em toda legenda, em todas as redes;
+- `desde` (opcional): ignora clipes criados antes dessa data;
+- `periodos` (opcional): períodos de busca só desse streamer.
+
+Hoje são o **alanzoka** (Twitch) e o **Paulinho o Loko** (Kick, canal `paulinholokobr`). O bisteconee saiu da lista, mas os vídeos dele que já estão no banco continuam publicando normalmente.
+
+O Paulinho o Loko entra pelo **Campeonato de Cortes da Viewx**. Por isso só são usados clipes a partir de **17/10/2026** e toda publicação leva **#paulinhooloko**. Se a hashtag sumir da legenda (por exemplo, numa legenda editada no Telegram), o bot coloca de volta antes de postar. As outras regras do campeonato (sem logo ou menção a casas de apostas, sem links, sem repetir o mesmo corte na mesma rede) dependem da sua aprovação no Telegram.
+
+A API da Kick fica atrás do Cloudflare. O bot usa o `curl_cffi` (já no `requirements.txt`) para o pedido sair como um Chrome de verdade; sem ele, tenta com o `requests`. O vídeo de cada clipe vem direto da CDN da Kick, sem passar pelo site. Se a busca de um streamer falhar, os outros continuam.
 
 ## Rodar sozinho no seu PC
 
@@ -89,7 +106,7 @@ Mais tarde, para rodar 24 horas sem o PC, o mesmo código vai para um servidor n
 | Arquivo | O que faz |
 | --- | --- |
 | `config.py` | Streamers autorizados, duração, @, pastas |
-| `coletar.py` | Lista os clipes mais vistos na Twitch |
+| `coletar.py` | Lista os clipes mais vistos na Twitch e na Kick |
 | `montar.py` | Escolhe, baixa, acha a facecam, monta o 9:16 e junta |
 | `telegram_bot.py` | Envia para aprovação e registra a decisão |
 | `Abrir Clipador.bat` | Dois cliques: configura, instala e liga o bot com janela |

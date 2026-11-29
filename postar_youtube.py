@@ -27,6 +27,7 @@ import requests
 import meta
 import midia
 import youtube
+from config import garantir_hashtags, nome, tags
 
 REPO = "https://github.com/RodrigoMSan/clipador"
 BASE = Path(__file__).resolve().parent
@@ -145,7 +146,8 @@ def main():
     clipes_ordenados = (legiveis or por_views)[:1]
     titulo, descricao = youtube.titulo_e_descricao(v, clipes_ordenados)
     if gancho:
-        titulo = f"{gancho[:100 - len(' | ' + v['streamer'] + ' #shorts')]} | {v['streamer']} #shorts"
+        quem = nome(v["streamer"])
+        titulo = f"{gancho[:100 - len(' | ' + quem + ' #shorts')]} | {quem} #shorts"
     colunas = {r[1] for r in con.execute("PRAGMA table_info(videos)")}
     for col in ("instagram", "facebook"):
         if col not in colunas:
@@ -153,7 +155,7 @@ def main():
     resultado = []
     try:
         link, privacidade = youtube.publicar(str(arquivo), titulo, descricao,
-                                             tags=[v["streamer"], "twitch", "clipes", "shorts"])
+                                             tags=tags(v["streamer"]))
         con.execute("UPDATE videos SET youtube=? WHERE id=?", (link, v["id"]))
         resultado.append(f"YouTube {link} ({privacidade})")
     except Exception as e:
@@ -161,7 +163,7 @@ def main():
         resultado.append(f"YouTube ERRO: {e}")
     con.commit()
     if meta.configurado():
-        legenda = (f"{gancho}\n\n" if gancho else "") + (v["legenda"] or titulo)
+        legenda = garantir_hashtags(v["streamer"], (f"{gancho}\n\n" if gancho else "") + (v["legenda"] or titulo))
         for rede, funcao in (("instagram", meta.instagram), ("facebook", meta.facebook)):
             try:
                 link_rede = funcao(url_publica, legenda)

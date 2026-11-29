@@ -66,7 +66,7 @@ def salvar_clipes(clipes):
             con.execute(
                 """INSERT INTO clipes (id, streamer, titulo, url, duracao, views, data)
                    VALUES (?,?,?,?,?,?,?)
-                   ON CONFLICT(id) DO UPDATE SET views=excluded.views, titulo=excluded.titulo""",
+                   ON CONFLICT(id) DO UPDATE SET views=excluded.views, titulo=excluded.titulo, url=excluded.url""",
                 (c["id"], c["streamer"], c["titulo"], c["url"], c["duracao"], c["views"], c["data"]),
             )
 

@@ -28,7 +28,7 @@ import youtube
 from progresso import Progresso
 from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_HORARIO, POSTAR_DESDE, POSTAR_HORARIOS,
                     PRONTOS, STREAMERS,
-                    TELEGRAM_CHAT_ID, TELEGRAM_TOKEN)
+                    TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, tags)
 
 API = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}"
 MOTIVOS = {
@@ -159,7 +159,7 @@ def publicar_youtube(vid, chat=None):
         clipes = [c for c in banco.clipes_do_video(vid)]
         titulo, descricao = youtube.titulo_e_descricao(v, clipes)
         link, privacidade = youtube.publicar(v["arquivo"], titulo, descricao,
-                                             tags=[v["streamer"], "twitch", "clipes", "shorts"],
+                                             tags=tags(v["streamer"]),
                                              prog=barra.atualizar)
         banco.atualizar_video(vid, youtube=link)
         nuvem.salvar_estado(f"vídeo {vid} no YouTube")
@@ -329,7 +329,7 @@ def gerar_e_enviar(streamer, chat, buscar=True, esperar=False):
     try:
         barra = nova_barra(f"🎬 Clipador · {streamer}", chat)
         if buscar:
-            barra.atualizar(0, "Buscando os clipes mais vistos na Twitch", True)
+            barra.atualizar(0, "Buscando os clipes mais vistos nas lives", True)
             coletar.coletar()
         vid = montar.gerar_video(streamer, barra.faixa(5, 75))
         if vid is None:

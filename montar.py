@@ -15,7 +15,7 @@ import cv2
 import banco
 from progresso import SemProgresso
 from config import (BASE, BRUTOS, CLIPE_MIN, DURACAO_MAX, DURACAO_MIN, FACECAM_SO_NO_CANTO, FONTE,
-                    NOSSO_ARROBA, PRONTOS, TELA_FINAL_SEG)
+                    NOSSO_ARROBA, PRONTOS, TELA_FINAL_SEG, canal_url, hashtags)
 
 LARG, ALT = 1080, 1920
 CAM_ALT = 640
@@ -82,7 +82,7 @@ def baixar(clipe, prog=None, etapa="Baixando"):
         return destino
     cmd = ["yt-dlp", "-q", "--progress", "--newline",
            "--progress-template", "download:PCT %(progress._percent_str)s",
-           "-f", "best[height<=1080]", "--merge-output-format", "mp4", "-o", str(destino), clipe["url"]]
+           "-f", "best[height<=?1080]/best", "--merge-output-format", "mp4", "-o", str(destino), clipe["url"]]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=BASE)
     for linha in p.stdout:
         m = re.search(r"PCT\s+([\d.]+)%", linha)
@@ -180,7 +180,7 @@ def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando"):
     rosto = detectar_rosto(bruto)
     if rosto and streamer in FACECAM_SO_NO_CANTO and not rosto_no_canto(rosto, w):
         rosto = None
-    credito = (f"drawtext=fontfile='{FONTE}':text='{_texto('twitch.tv/' + streamer)}':"
+    credito = (f"drawtext=fontfile='{FONTE}':text='{_texto(canal_url(streamer))}':"
                f"fontsize=38:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=12:x=(w-text_w)/2:y={CAM_ALT + 24}")
     if rosto:
         cam = recorte_cam(rosto, w, h)
@@ -238,8 +238,7 @@ def _garantir_audio(arquivo, tmp):
 
 def legenda_sugerida(streamer, clipes):
     titulos = " | ".join(c["titulo"] for c in clipes[:3])
-    return (f"{titulos}\n\nClipes de twitch.tv/{streamer}\n"
-            f"#{streamer} #twitch #clipes #shorts")
+    return f"{titulos}\n\nClipes de {canal_url(streamer)}\n{hashtags(streamer)}"
 
 
 def gerar_video(streamer, prog=None):

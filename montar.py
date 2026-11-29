@@ -89,6 +89,12 @@ def escolher_clipes(streamer):
     mais visto. Clipes sem ligação viram um ponto de saída a cada troca. Se nenhum dia tem clipes
     que bastem, cai na mistura dos mais vistos (como antes)."""
     livres = [c for c in banco.clipes_livres(streamer) if c["duracao"] >= CLIPE_MIN]
+    jogos = info(streamer).get("jogos")
+    if jogos:  # só os jogos liberados para este streamer (categoria da Kick/Twitch)
+        livres = [c for c in livres if c.get("jogo") in jogos]
+    fora = info(streamer).get("clipes_fora", [])
+    livres = [c for c in livres
+              if not any(c["id"].startswith(f[:-1]) if f.endswith("*") else c["id"] == f for f in fora)]
     por_dia = {}
     for c in livres:
         if c["data"]:

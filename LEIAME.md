@@ -11,7 +11,7 @@ Configuração (uma vez):
 1. No repositório, vá em **Settings > Secrets and variables > Actions > New repository secret** e crie:
    - `TELEGRAM_TOKEN`: o token do BotFather
    - `TELEGRAM_CHAT_ID`: o número do seu chat
-2. Na aba **Variables** (mesma tela), opcional: `CLIPADOR_ARROBA` (ex.: `@clipador`) e `CLIPADOR_HORARIOS` (padrão `18:00`, horário de Brasília) e `CLIPADOR_POR_STREAMER` (padrão `1`: toda noite às 18h ele manda no Telegram 1 vídeo de cada streamer, para os posts do dia seguinte).
+2. Na aba **Variables** (mesma tela), opcional: `CLIPADOR_ARROBA` (ex.: `@clipador`) e `CLIPADOR_HORARIOS` (padrão `18:00`, horário de Brasília) e `CLIPADOR_POR_STREAMER` (padrão `2`: toda noite às 18h ele manda no Telegram 2 vídeos de cada streamer, para os posts do dia seguinte).
 3. Na aba **Actions**, abra "Clipador" e clique em **Run workflow** para ligar na hora. Depois ele se religa sozinho a cada 6 horas.
 
 Não deixe o bot ligado no PC ao mesmo tempo: dois bots com o mesmo token brigam pelas mensagens.
@@ -101,7 +101,7 @@ A API da Kick fica atrás do Cloudflare. O bot usa o `curl_cffi` (já no `requir
 
 1. Teste antes com o **Abrir Clipador.bat**: mande `/gerar` e veja o vídeo chegar.
 2. Feche essa janela e dê dois cliques em `instalar_inicio_automatico.bat`. A partir daí o Clipador liga sozinho, sem janela, sempre que o Windows iniciar, e religa sozinho se cair.
-3. Nos horários de `CLIPADOR_HORARIOS` no `.env` (padrão 18:00, 1 vídeo de cada streamer) ele monta os vídeos e manda no Telegram. Você só aprova.
+3. Nos horários de `CLIPADOR_HORARIOS` no `.env` (padrão 18:00, 2 vídeos de cada streamer) ele monta os vídeos e manda no Telegram. Você só aprova.
 4. Para o PC não dormir: Configurações > Sistema > Energia > Suspensão: "Nunca" quando ligado na tomada.
 
 O que acontece fica registrado em `clipador.log`. Para parar de vez, apague o arquivo `Clipador.vbs` da pasta de inicialização (o instalador mostra onde ele fica) e reinicie o PC.

@@ -142,8 +142,8 @@ POSTAR_HORARIOS = [h.strip() for h in os.getenv("CLIPADOR_POSTAR", "12:00,18:00"
 # Só começa a postar a partir desta data (AAAA-MM-DD); antes disso o Metricool cuida.
 POSTAR_DESDE = os.getenv("CLIPADOR_POSTAR_DESDE", "")
 # Quantos vídeos de CADA streamer montar em cada horário (pedido do Rodrigo em 29/11: todo dia às 18h,
-# um do alanzoka e um do Paulinho no Telegram).
-POR_STREAMER = int(os.getenv("CLIPADOR_POR_STREAMER", "1") or 1)
+# dois do alanzoka e dois do Paulinho no Telegram).
+POR_STREAMER = int(os.getenv("CLIPADOR_POR_STREAMER", "2") or 2)
 
 # Caminho relativo à pasta do projeto (evita o "C:" do Windows quebrar o filtro do FFmpeg)
 FONTE = "assets/InterDisplay-Bold.otf"

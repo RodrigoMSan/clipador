@@ -28,7 +28,7 @@ import youtube
 from progresso import Progresso
 from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_HORARIO, POSTAR_DESDE, POSTAR_HORARIOS,
                     PRONTOS, STREAMERS,
-                    TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, tags)
+                    TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, campeonato, tags)
 
 API = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}"
 MOTIVOS = {
@@ -98,10 +98,17 @@ def botoes_decisao(vid):
     ]}
 
 
+# Regras do campeonato que só dá para conferir olhando o vídeo
+CONFERIR_CAMPEONATO = ("\n\n⚠️ Campeonato: aprove só se não aparece logo/menção de casa de aposta, "
+                       "o corte não tira nada de contexto nem prejudica a imagem de ninguém, e não é repost "
+                       "do próprio Paulinho.")
+
+
 def texto_video(v):
     clipes = json.loads(v["clipes"])
+    aviso = CONFERIR_CAMPEONATO if campeonato(v["streamer"]) else ""
     return (f"🎬 Vídeo #{v['id']} · {v['streamer']} · {v['duracao']:.0f}s · {len(clipes)} clipes\n\n"
-            f"Legenda sugerida:\n{v['legenda']}")[:1024]
+            f"Legenda sugerida:\n{v['legenda'][:1024 - 200 - len(aviso)]}{aviso}")[:1024]
 
 
 def nova_barra(titulo, chat=None):

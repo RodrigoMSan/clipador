@@ -86,7 +86,14 @@ A lista fica em `STREAMERS_INFO`, no `config.py`. A chave é o canal (login) na 
 
 Hoje são o **alanzoka** (Twitch) e o **Paulinho o Loko** (Kick, canal `paulinholokobr`). O bisteconee saiu da lista, mas os vídeos dele que já estão no banco continuam publicando normalmente.
 
-O Paulinho o Loko entra pelo **Campeonato de Cortes da Viewx**. Por isso só são usados clipes a partir de **17/10/2026** e toda publicação leva **#paulinhooloko**. Se a hashtag sumir da legenda (por exemplo, numa legenda editada no Telegram), o bot coloca de volta antes de postar. As outras regras do campeonato (sem logo ou menção a casas de apostas, sem links, sem repetir o mesmo corte na mesma rede) dependem da sua aprovação no Telegram.
+O Paulinho o Loko entra pelo **Campeonato de Cortes da Viewx**. Por isso só são usados clipes a partir de **17/10/2026** e toda publicação leva **#paulinhooloko**. Se a hashtag sumir da legenda (por exemplo, numa legenda editada no Telegram), o bot coloca de volta antes de postar. O que o bot faz sozinho para seguir as regras do campeonato (`"campeonato": True` no streamer):
+
+- Legenda e título vêm dos títulos dos clipes, em português. Títulos ruins ("pp", "fff") ou com aposta ou link ficam de fora.
+- Antes de postar, tira da legenda e do título qualquer linha com link ou menção a casas de apostas, jogos de azar, cupom ou afiliado (regras 16 e 17), e recoloca a `#paulinhooloko` (regra 8).
+- Hashtags ligadas ao corte: `#paulinhooloko #cortes #shorts`, sem o nome da plataforma.
+- Nunca posta o mesmo vídeo duas vezes na mesma rede (regra 14). Cada clipe entra em um vídeo só.
+- O lower oficial do Paulinho (`assets/lower_paulinho.gif`) passa em loop por cima dos clipes, entre o gancho e a legenda falada.
+- Na aprovação, o Telegram mostra um lembrete do que só dá para conferir olhando: logo de casa de aposta na tela, corte fora de contexto e repost de vídeo do próprio Paulinho.
 
 A API da Kick fica atrás do Cloudflare. O bot usa o `curl_cffi` (já no `requirements.txt`) para o pedido sair como um Chrome de verdade; sem ele, tenta com o `requests`. O vídeo de cada clipe vem direto da CDN da Kick, sem passar pelo site. Se a busca de um streamer falhar, os outros continuam.
 

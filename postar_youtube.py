@@ -27,7 +27,7 @@ import requests
 import meta
 import midia
 import youtube
-from config import garantir_hashtags, nome, tags
+from config import garantir_hashtags, limpar_texto, nome, tags, titulo_bom
 
 REPO = "https://github.com/RodrigoMSan/clipador"
 BASE = Path(__file__).resolve().parent
@@ -40,6 +40,10 @@ def git(*args, cwd):
 def ja_publicados():
     arq = BASE / "ja_publicados.txt"
     return {int(x) for x in arq.read_text().split() if x.isdigit()} if arq.exists() else set()
+
+
+class _JaPostado(Exception):
+    pass
 
 
 def escolher(con):
@@ -138,13 +142,17 @@ def main():
     if so_editar:
         url = midia.publicar_arquivo(arquivo, f"video_{v['id']}_editado.mp4") if editado else v["url"]
         print(f"LINK: {url}")
+        # legenda do TikTok já limpa e com as hashtags obrigatórias (campeonato)
+        print("LEGENDA_TIKTOK: " + garantir_hashtags(v["streamer"], (f"{gancho}\n\n" if gancho else "")
+                                                     + (v["legenda"] or "")).replace("\n", " / "))
         return
     url_publica = midia.publicar_arquivo(arquivo, f"video_{v['id']}_editado.mp4") if editado else v["url"]
     # título: o clipe mais visto cujo título é legível (pelo menos 8 letras/números)
     por_views = sorted(clipes, key=lambda c: -(c["views"] or 0))
-    legiveis = [c for c in por_views if sum(ch.isalnum() for ch in (c["titulo"] or "")) >= 8]
+    legiveis = [c for c in por_views if titulo_bom(c["titulo"])]
     clipes_ordenados = (legiveis or por_views)[:1]
     titulo, descricao = youtube.titulo_e_descricao(v, clipes_ordenados)
+    gancho = limpar_texto(v["streamer"], gancho)
     if gancho:
         quem = nome(v["streamer"])
         titulo = f"{gancho[:100 - len(' | ' + quem + ' #shorts')]} | {quem} #shorts"
@@ -152,12 +160,22 @@ def main():
     for col in ("instagram", "facebook"):
         if col not in colunas:
             con.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT")
+    con.commit()
+    v = dict(con.execute("SELECT * FROM videos WHERE id=?", (v["id"],)).fetchone())
+
+    def ja_postado(rede):  # regra 14 do campeonato: nunca repetir o mesmo vídeo na mesma rede
+        return str(v.get(rede) or "").startswith("http")
+
     resultado = []
     try:
+        if ja_postado("youtube"):
+            raise _JaPostado(v["youtube"])
         link, privacidade = youtube.publicar(str(arquivo), titulo, descricao,
                                              tags=tags(v["streamer"]))
         con.execute("UPDATE videos SET youtube=? WHERE id=?", (link, v["id"]))
         resultado.append(f"YouTube {link} ({privacidade})")
+    except _JaPostado as e:
+        resultado.append(f"YouTube já postado antes, não repeti: {e}")
     except Exception as e:
         con.execute("UPDATE videos SET youtube=? WHERE id=?", (f"erro: {str(e)[:200]}", v["id"]))
         resultado.append(f"YouTube ERRO: {e}")
@@ -165,6 +183,9 @@ def main():
     if meta.configurado():
         legenda = garantir_hashtags(v["streamer"], (f"{gancho}\n\n" if gancho else "") + (v["legenda"] or titulo))
         for rede, funcao in (("instagram", meta.instagram), ("facebook", meta.facebook)):
+            if ja_postado(rede):
+                resultado.append(f"{rede.capitalize()} já postado antes, não repeti: {v[rede]}")
+                continue
             try:
                 link_rede = funcao(url_publica, legenda)
                 con.execute(f"UPDATE videos SET {rede}=? WHERE id=?", (link_rede, v["id"]))

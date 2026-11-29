@@ -1,6 +1,7 @@
 """Configuração do Clipador. Ajuste aqui; segredos ficam no arquivo .env."""
 from pathlib import Path
 import os
+import re
 
 BASE = Path(__file__).resolve().parent
 try:  # o youtube.py importa este arquivo em lugares que só têm o requests instalado
@@ -15,12 +16,18 @@ except ImportError:
 #   hashtags:   entram em toda legenda (campeonatos de cortes exigem a hashtag deles)
 #   desde:      ignora clipes criados antes desta data (AAAA-MM-DD), opcional
 #   periodos:   períodos de busca só deste streamer (mesmo formato de CLIPADOR_PERIODOS), opcional
+#   campeonato: segue as regras do campeonato de cortes (sem links nem nome de plataforma na legenda,
+#               crédito na tela só com o nome, nada de apostas, aviso extra na aprovação), opcional
+#   lower:      animação oficial do streamer (GIF 1080x1920 sem fundo) que passa em loop por cima do vídeo,
+#               opcional. lower_faixa = (y, altura) da faixa animada dentro do GIF; lower_y = onde ela fica
+#               no nosso vídeo (entre o gancho, que termina por volta de y=950, e a legenda falada, ~1250)
 STREAMERS_INFO = {
     "alanzoka": {"plataforma": "twitch", "nome": "alanzoka", "hashtags": ["alanzoka"]},
     # Campeonato de Cortes do Paulinho o Loko na Viewx: só valem lives e vídeos a partir de 17/10/2026,
     # com #paulinhooloko em todo post. Como os clipes antigos não contam, busca os do mês, semana e dia.
     "paulinholokobr": {"plataforma": "kick", "nome": "Paulinho o Loko", "hashtags": ["paulinhooloko"],
-                       "desde": "2026-10-17", "periodos": ["30d", "7d", "24hr"]},
+                       "desde": "2026-10-17", "periodos": ["30d", "7d", "24hr"], "campeonato": True,
+                       "lower": "assets/lower_paulinho.gif", "lower_faixa": (860, 200), "lower_y": 1040},
 }
 STREAMERS = list(STREAMERS_INFO)
 
@@ -42,6 +49,16 @@ def nome(streamer):
     return info(streamer)["nome"]
 
 
+def campeonato(streamer):
+    return bool(info(streamer).get("campeonato"))
+
+
+def credito(streamer):
+    """Texto do crédito na tela e na legenda. No campeonato vai só o nome: a regra 17 proíbe links e a
+    16 proíbe marcas sobrepostas no vídeo (a Kick é ligada a casa de apostas)."""
+    return nome(streamer) if campeonato(streamer) else canal_url(streamer)
+
+
 def canal_url(streamer):
     """Endereço curto do canal para o crédito na tela e na legenda (twitch.tv/x, kick.com/x)."""
     return f"{DOMINIOS[info(streamer)['plataforma']]}/{streamer}"
@@ -49,7 +66,9 @@ def canal_url(streamer):
 
 def hashtags(streamer):
     """Hashtags do streamer + da plataforma, sem repetir, já com #."""
-    tags = [*info(streamer).get("hashtags", [streamer]), info(streamer)["plataforma"], "clipes", "shorts"]
+    plataforma = [] if campeonato(streamer) else [info(streamer)["plataforma"]]
+    tags = [*info(streamer).get("hashtags", [streamer]), *plataforma, "cortes" if campeonato(streamer) else "clipes",
+            "shorts"]
     vistas = []
     for t in tags:
         if t.lower() not in [v.lower() for v in vistas]:
@@ -59,14 +78,42 @@ def hashtags(streamer):
 
 def tags(streamer):
     """Tags do YouTube (sem #), sem repetir."""
-    lista = [*info(streamer).get("hashtags", [streamer]), nome(streamer), info(streamer)["plataforma"],
-             "clipes", "shorts"]
+    plataforma = [] if campeonato(streamer) else [info(streamer)["plataforma"]]
+    lista = [*info(streamer).get("hashtags", [streamer]), nome(streamer), *plataforma,
+             "cortes" if campeonato(streamer) else "clipes", "shorts"]
     return list(dict.fromkeys(lista))
 
 
+# Regras 16 e 17 do campeonato: nada de casas de apostas, jogos de azar, links ou divulgação de terceiros.
+PROIBIDAS = re.compile(
+    r"\b(bet(s|\d+)?|\w+bet|apost\w*|cassino\w*|casino\w*|stake|blaze|tigrinho|fortune\s*tiger|"
+    r"roleta|slots?|jogo\s+do\s+bicho|cupom|c[oó]digo\s+promo\w*|afiliad\w*|link\s+na\s+bio)\b",
+    re.IGNORECASE)
+LINK = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(com|tv|gg|bet|net|io|me|ly|br)(/\S*)?\b)", re.IGNORECASE)
+
+
+def texto_proibido(texto):
+    """True se o texto cita aposta/jogo de azar/divulgação ou tem link."""
+    return bool(PROIBIDAS.search(texto or "") or LINK.search(texto or ""))
+
+
+def titulo_bom(texto):
+    """Título de clipe que dá para usar: legível (8+ letras/números) e sem nada proibido."""
+    return sum(ch.isalnum() for ch in (texto or "")) >= 8 and not texto_proibido(texto)
+
+
+def limpar_texto(streamer, texto):
+    """No campeonato, tira da legenda/título as linhas com link ou menção a apostas/divulgação."""
+    if not campeonato(streamer):
+        return texto or ""
+    linhas = [ln for ln in (texto or "").splitlines() if not texto_proibido(ln)]
+    return "\n".join(linhas).strip()
+
+
 def garantir_hashtags(streamer, texto):
-    """Acrescenta no fim as hashtags obrigatórias que sumiram (ex.: legenda editada no Telegram)."""
-    texto = texto or ""
+    """Limpa o que o campeonato proíbe e acrescenta no fim as hashtags obrigatórias que sumiram
+    (ex.: legenda editada no Telegram)."""
+    texto = limpar_texto(streamer, texto)
     faltam = [t for t in info(streamer).get("hashtags", []) if f"#{t}".lower() not in texto.lower()]
     return (texto.rstrip() + "\n" + " ".join(f"#{t}" for t in faltam)).strip() if faltam else texto
 

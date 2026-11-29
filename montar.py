@@ -15,7 +15,8 @@ import cv2
 import banco
 from progresso import SemProgresso
 from config import (BASE, BRUTOS, CLIPE_MIN, DURACAO_MAX, DURACAO_MIN, FACECAM_SO_NO_CANTO, FONTE,
-                    NOSSO_ARROBA, PRONTOS, TELA_FINAL_SEG, canal_url, hashtags)
+                    NOSSO_ARROBA, PRONTOS, TELA_FINAL_SEG, campeonato, credito, hashtags,
+                    info, titulo_bom)
 
 LARG, ALT = 1080, 1920
 CAM_ALT = 640
@@ -180,7 +181,7 @@ def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando"):
     rosto = detectar_rosto(bruto)
     if rosto and streamer in FACECAM_SO_NO_CANTO and not rosto_no_canto(rosto, w):
         rosto = None
-    credito = (f"drawtext=fontfile='{FONTE}':text='{_texto(canal_url(streamer))}':"
+    credito = (f"drawtext=fontfile='{FONTE}':text='{_texto(credito(streamer))}':"
                f"fontsize=38:fontcolor=white:box=1:boxcolor=black@0.55:boxborderw=12:x=(w-text_w)/2:y={CAM_ALT + 24}")
     if rosto:
         cam = recorte_cam(rosto, w, h)
@@ -234,11 +235,33 @@ def _garantir_audio(arquivo, tmp):
     return novo
 
 
+def aplicar_lower(entrada, streamer, saida, prog=None, etapa="Colocando o lower"):
+    """Passa a animação oficial do streamer (lower) em loop por cima dos clipes, sem a tela final.
+    Devolve False se o streamer não tem lower."""
+    dados = info(streamer)
+    if not dados.get("lower") or not (BASE / dados["lower"]).exists():
+        return False
+    y_gif, alt = dados.get("lower_faixa", (0, ALT))
+    filtro = (f"[1:v]crop={LARG}:{alt}:0:{y_gif},fps={FPS},format=rgba[lw];"
+              f"[0:v][lw]overlay=0:{dados.get('lower_y', y_gif)}:shortest=1:format=auto,format=yuv420p[v]")
+    rodar_ffmpeg(["ffmpeg", "-y", "-loglevel", "error", "-i", str(entrada),
+                  "-stream_loop", "-1", "-i", str(BASE / dados["lower"]),
+                  "-filter_complex", filtro, "-map", "[v]", "-map", "0:a?", *VIDEO_OPTS, "-c:a", "copy",
+                  str(saida)],
+                 duracao(entrada), prog or (lambda *a: None), etapa)
+    return True
+
+
 # ---------- 5. tudo junto ----------
 
 def legenda_sugerida(streamer, clipes):
+    if campeonato(streamer):
+        # Regra 10: legenda ligada ao corte, em português; títulos ruins ("pp") ou com aposta/link ficam de fora
+        bons = [c["titulo"].strip() for c in clipes if titulo_bom(c["titulo"])][:3]
+        titulos = " | ".join(bons) or f"Melhores momentos da live do {credito(streamer)}"
+        return f"{titulos}\n\nCortes das lives do {credito(streamer)}\n{hashtags(streamer)}"
     titulos = " | ".join(c["titulo"] for c in clipes[:3])
-    return f"{titulos}\n\nClipes de {canal_url(streamer)}\n{hashtags(streamer)}"
+    return f"{titulos}\n\nClipes de {credito(streamer)}\n{hashtags(streamer)}"
 
 
 def gerar_video(streamer, prog=None):
@@ -262,6 +285,15 @@ def gerar_video(streamer, prog=None):
                                         lambda p, e: prog(ini + fatia * (0.3 + 0.7 * p / 100), e),
                                         f"Montando clipe {i + 1} de {n} no 9:16"))
             partes.append(_garantir_audio(parte, tmp))
+        if info(streamer).get("lower"):
+            prog(90, "Colocando o lower do streamer")
+            lista = Path(tmp) / "clipes.txt"
+            lista.write_text("".join(f"file '{Path(p).as_posix()}'\n" for p in partes))
+            juntos, com_lower = Path(tmp) / "juntos.mp4", Path(tmp) / "com_lower.mp4"
+            rodar(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
+                   "-c", "copy", str(juntos)])
+            if aplicar_lower(juntos, streamer, com_lower):
+                partes = [com_lower]
         prog(92, "Criando a tela final com o @")
         fim = Path(tmp) / "fim.mp4"
         tela_final(fim)

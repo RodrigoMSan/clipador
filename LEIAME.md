@@ -1,6 +1,15 @@
 # Clipador
 
-Busca os clipes mais vistos do streamer na Twitch ou na Kick, junta 3 a 6 clipes num vídeo de 65 a 90 segundos no padrão 9:16 (facecam em cima, gameplay embaixo, crédito do streamer e tela final com o nosso @) e envia no Telegram com os botões Aprovar, Reprovar e Editar legenda.
+Busca os clipes mais vistos do streamer na Twitch ou na Kick, junta 3 a 6 clipes num vídeo de 65 a 90 segundos no padrão 9:16 (facecam em cima, gameplay embaixo, crédito do streamer e o nosso @ pequeno num canto) e envia no Telegram com os botões Aprovar, Reprovar, Editar legenda e a escolha do gancho.
+
+Padrão visual desde 29/11/2026 (pesquisa de retenção):
+- sem tela final: o vídeo termina no auge e emenda no começo (loop); o @ fica pequeno no canto;
+- um assunto por vídeo: clipes da mesma live (mesmo dia), com contador "2/3" e o título do clipe em faixa amarela em cada troca;
+- o 1º clipe começa ~1 s antes do primeiro pico de reação; zoom rápido na facecam nos gritos; facecam maior (760 px);
+- whoosh curto nas trocas (gerado com ruído, sem direitos autorais);
+- legenda falada mais alta, com a palavra mais forte em amarelo; nos vídeos do Paulinho, logo abaixo do lower;
+- gancho: 3 sugestões no Telegram (ou escreva o seu); o escolhido entra na postagem;
+- versão curta opcional (CLIPADOR_CURTO_REDES=youtube,instagram,facebook): só até o fim do clipe mais forte, 20 a 50 s.
 
 ## Rodar na nuvem (GitHub Actions, sem PC ligado)
 

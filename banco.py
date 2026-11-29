@@ -45,6 +45,8 @@ def conectar():
         con.execute("ALTER TABLE videos ADD COLUMN url TEXT")
     if "youtube" not in colunas:  # link do Short publicado
         con.execute("ALTER TABLE videos ADD COLUMN youtube TEXT")
+    if "gancho" not in colunas:  # título da faixa amarela escolhido pelo Rodrigo no Telegram
+        con.execute("ALTER TABLE videos ADD COLUMN gancho TEXT")
     return con
 
 

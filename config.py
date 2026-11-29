@@ -125,15 +125,23 @@ PERIODOS = [p.strip() for p in os.getenv("CLIPADOR_PERIODOS", "all,7d,24hr").spl
 # Quantos clipes olhar por streamer a cada busca
 CLIPES_POR_BUSCA = 100
 
-# Duração do vídeo final (sem contar a tela final)
+# Duração do vídeo final
 DURACAO_MIN = 65
 DURACAO_MAX = 90
 # Clipes muito curtos raramente seguram atenção
 CLIPE_MIN = 8
 
-# Nosso @ que aparece na tela final
+# Nosso @, que aparece pequeno num canto o vídeo todo (marca d'água). Não há mais tela final:
+# o vídeo termina no auge e emenda no começo (loop), porque no Shorts cada replay conta como view.
 NOSSO_ARROBA = os.getenv("CLIPADOR_ARROBA", "@clipador")
-TELA_FINAL_SEG = 2.5
+# Vídeos montados antes de 29/11/2026 terminam numa tela preta deste tamanho; a edição a corta fora.
+TELA_FINAL_ANTIGA_SEG = 2.5
+# Folga na soma dos clipes: o começo no pico e o corte de pausas tiram alguns segundos,
+# e o vídeo final ainda precisa passar de DURACAO_MIN.
+FOLGA_CORTES = 10
+# Redes que recebem a versão curta (só o clipe mais forte, 20 a 45 s) em vez da longa, separadas
+# por vírgula: youtube, instagram, facebook. Vazio = todas recebem a longa (o TikTok é sempre a longa).
+CURTO_REDES = [r.strip() for r in os.getenv("CLIPADOR_CURTO_REDES", "").split(",") if r.strip()]
 
 # Horários em que o bot monta e envia vídeos sozinho (horário do computador), separados por vírgula.
 # Deixe vazio para só gerar quando você mandar /gerar.
@@ -166,3 +174,14 @@ MAX_MINUTOS = float(os.getenv("CLIPADOR_MAX_MINUTOS", "0"))  # 0 = sem limite
 # Telegram (crie o bot no @BotFather e coloque o token no .env)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+
+
+def faixa_lower(streamer):
+    """(topo, base) em pixels da faixa onde o lower oficial do streamer passa no vídeo, ou None.
+    Legenda, títulos e marca d'água ficam fora dela."""
+    dados = info(streamer)
+    if not dados.get("lower"):
+        return None
+    y_gif, alt = dados.get("lower_faixa", (0, 0))
+    topo = dados.get("lower_y", y_gif)
+    return topo, topo + alt

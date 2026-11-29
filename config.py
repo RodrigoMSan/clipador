@@ -33,7 +33,10 @@ STREAMERS_INFO = {
                        "desde": "2026-10-17", "periodos": ["all", "30d", "7d", "24hr"], "limite": 300, "campeonato": True,
                        "lower": "assets/lower_paulinho.gif", "lower_faixa": (860, 200), "lower_y": 1040,
                        # o GIF tem a animação 2 vezes (8,8 s cada); passa só a primeira, uma vez, a partir de 1 s
-                       "lower_duracao": 8.8, "lower_inicio": 1.0},
+                       "lower_duracao": 8.8, "lower_inicio": 1.0,
+                       # quadro da webcam na tela da live (1920x1080). Logo abaixo dele a live mostra um QR code
+                       # de sorteio ("3X MAIS CHANCES DE GANHAR"), e a regra 17 proíbe link: a cam não sai daqui
+                       "cam_area": (18, 18, 498, 286)},
 }
 STREAMERS = list(STREAMERS_INFO)
 

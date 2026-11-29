@@ -175,14 +175,24 @@ def rosto_no_canto(rosto, w):
     return cx < w * 0.3 or cx > w * 0.7
 
 
-def recorte_cam(rosto, w, h):
-    """Retângulo da facecam em volta do rosto, na proporção da faixa de cima."""
+def recorte_cam(rosto, w, h, area=None):
+    """Retângulo da facecam em volta do rosto, na proporção da faixa de cima.
+    area = (x0, y0, x1, y1) do quadro da webcam na tela da live (em 1920x1080): o recorte não sai dele,
+    para não pegar o que o streamer põe em volta da cam (ex.: QR code de sorteio, que conta como link)."""
     x, y, fw, fh = rosto
     cw = min(fw * 3.4, w)
     ch = cw * CAM_ALT / LARG
     cx, cy = x + fw / 2, y + fh / 2
-    x0 = min(max(cx - cw / 2, 0), w - cw)
-    y0 = min(max(cy - ch * 0.45, 0), h - ch)
+    lx0, ly0, lx1, ly1 = 0, 0, w, h
+    if area:
+        k = w / 1920
+        ax0, ay0, ax1, ay1 = (v * k for v in area)
+        if ax0 <= cx <= ax1 and ay0 <= cy <= ay1:  # rosto dentro do quadro da webcam
+            lx0, ly0, lx1, ly1 = ax0, ay0, ax1, ay1
+            cw = min(cw, lx1 - lx0, (ly1 - ly0) * LARG / CAM_ALT)
+            ch = cw * CAM_ALT / LARG
+    x0 = min(max(cx - cw / 2, lx0), lx1 - cw)
+    y0 = min(max(cy - ch * 0.45, ly0), ly1 - ch)
     return int(x0), int(y0), int(cw) // 2 * 2, int(ch) // 2 * 2
 
 
@@ -308,7 +318,7 @@ def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando", inicio=0.0
     if arte and not (BASE / arte).exists():
         arte = None
     if rosto:
-        cam = recorte_cam(rosto, w, h)
+        cam = recorte_cam(rosto, w, h, info(streamer).get("cam_area"))
         jx, jy, jw, jh = recorte_jogo(cam, w, h)
         cx, cy, cw, ch = cam
         textos = textos_do_clipe(streamer, CAM_ALT, ordem, total, titulo)

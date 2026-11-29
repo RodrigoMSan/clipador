@@ -26,7 +26,7 @@ import nuvem
 import metricool
 import youtube
 from progresso import Progresso
-from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_HORARIO, POSTAR_DESDE, POSTAR_HORARIOS,
+from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_STREAMER, POSTAR_DESDE, POSTAR_HORARIOS,
                     PRONTOS, STREAMERS,
                     TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, campeonato, tags)
 
@@ -388,13 +388,44 @@ def gerar_varios(streamer, chat, quantidade=None):
     avisar(f"✅ Lote pronto: {feitos} vídeo(s) de {streamer} enviados para aprovação.\n{texto_estoque()}", chat)
 
 
+def gerar_fila(fila, chat):
+    """Monta um vídeo para cada streamer da fila (ex.: ["alanzoka", "paulinholokobr"]) e envia.
+    A fila fica salva no banco: se o turno acabar no meio, o próximo turno continua."""
+    fila, feitos, erros, primeiro = list(fila), [], 0, True
+    banco.definir_meta("lote", json.dumps({"fila": fila}))
+    nuvem.salvar_estado("fila iniciada")
+    while fila:
+        if NA_NUVEM and time.time() > _inicio + MAX_LOTE_MIN * 60:
+            print("Tempo desta execução esgotado: a próxima continua a fila.")
+            return
+        vid = gerar_e_enviar(fila[0], chat, buscar=primeiro, esperar=True)
+        primeiro = False
+        if vid is False:
+            erros += 1
+            if erros < 3:
+                time.sleep(30)
+                continue
+            erros = 0  # desiste deste streamer e segue para o próximo
+        elif vid is not None:
+            feitos.append(f"#{vid} ({fila[0]})")
+        fila = fila[1:]
+        banco.definir_meta("lote", json.dumps({"fila": fila}) if fila else "")
+        nuvem.salvar_estado(f"fila: {len(fila)} restante(s)")
+    nuvem.salvar_estado("fila concluída")
+    if feitos:
+        print(f"Fila pronta: {', '.join(feitos)}")
+
+
 def continuar_lote():
     """Retoma um lote que ficou pela metade no turno anterior."""
     try:
         lote = json.loads(banco.meta("lote", "") or "null")
     except ValueError:
         lote = None
-    if lote and lote.get("restante") not in (0, None):
+    if lote and lote.get("fila"):
+        print(f"Retomando fila: {lote}")
+        gerar_fila(lote["fila"], TELEGRAM_CHAT_ID)
+    elif lote and lote.get("restante") not in (0, None):
         q = None if lote["restante"] == "todos" else lote["restante"]
         print(f"Retomando lote: {lote}")
         gerar_varios(lote["streamer"], TELEGRAM_CHAT_ID, q)
@@ -554,25 +585,20 @@ def _horario_devido(agora):
 
 
 def agendador():
-    """Nos horários do .env, monta POR_HORARIO vídeos e envia (um streamer por vez, em rodízio).
+    """Nos horários do .env, monta POR_STREAMER vídeo(s) de cada streamer e envia para aprovação.
     Se o bot estava desligado na hora certa, faz assim que ligar (até 3 h depois)."""
     while True:
         try:
             chave, feitos = _horario_devido(datetime.now())
             if chave and _auto_ligado():
                 banco.definir_meta("horarios_feitos", json.dumps((feitos + [chave])[-20:]))
-                n = int(banco.meta("proximo_streamer", "0"))
-                banco.definir_meta("proximo_streamer", n + 1)
-                streamer = STREAMERS[n % len(STREAMERS)]
-                print(f"[{chave}] geração automática: {POR_HORARIO} vídeo(s) de {streamer}")
+                fila = [s for s in STREAMERS for _ in range(POR_STREAMER)]
+                print(f"[{chave}] geração automática: {', '.join(fila)}")
                 if banco.meta("lote", ""):
                     print("Já há um lote em andamento; ele cobre este horário.")
-                elif POR_HORARIO > 1:
-                    with _trabalho():
-                        gerar_varios(streamer, TELEGRAM_CHAT_ID, POR_HORARIO)
                 else:
                     with _trabalho():
-                        gerar_e_enviar(streamer, TELEGRAM_CHAT_ID)
+                        gerar_fila(fila, TELEGRAM_CHAT_ID)
         except Exception:
             print(_ocultar(traceback.format_exc()))
         time.sleep(20)

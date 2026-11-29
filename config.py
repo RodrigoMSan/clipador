@@ -17,6 +17,8 @@ except ImportError:
 #   desde:      ignora clipes criados antes desta data (AAAA-MM-DD), opcional
 #   periodos:   períodos de busca só deste streamer (mesmo formato de CLIPADOR_PERIODOS), opcional
 #   limite:     quantos clipes olhar por período (padrão CLIPES_POR_BUSCA), opcional
+#   jogos:      só usa clipes dessas categorias da plataforma, opcional
+#   clipes_fora: ids de clipes que nunca entram num vídeo (com * no fim vale como prefixo), opcional
 #   campeonato: segue as regras do campeonato de cortes (sem links nem nome de plataforma na legenda,
 #               crédito na tela só com o nome, nada de apostas, aviso extra na aprovação), opcional
 #   lower:      animação oficial do streamer (GIF 1080x1920 sem fundo) que passa UMA vez por cima do vídeo
@@ -36,7 +38,13 @@ STREAMERS_INFO = {
                        "lower_duracao": 8.8, "lower_inicio": 1.0,
                        # quadro da webcam na tela da live (1920x1080). Logo abaixo dele a live mostra um QR code
                        # de sorteio ("3X MAIS CHANCES DE GANHAR"), e a regra 17 proíbe link: a cam não sai daqui
-                       "cam_area": (18, 18, 498, 286)},
+                       "cam_area": (18, 18, 498, 286),
+                       # Só GTA VI: no GTA V RP o HUD do servidor mostra "loja com 70% de desconto" com cupom
+                       # (regra 16 do campeonato proíbe divulgar marcas/lojas não autorizadas)
+                       "jogos": ["Grand Theft Auto VI (GTA)"],
+                       # clipes que não podem entrar (ex.: nudez do jogo, que derruba o post nas redes).
+                       # "clip_01M887*" = todos os clipes desse trecho da live (missão da filmagem na piscina, 25/11)
+                       "clipes_fora": ["clip_01M887*"]},
 }
 STREAMERS = list(STREAMERS_INFO)
 

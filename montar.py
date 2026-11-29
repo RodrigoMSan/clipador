@@ -381,16 +381,19 @@ def _garantir_audio(arquivo, tmp):
 
 
 def aplicar_lower(entrada, streamer, saida, prog=None, etapa="Colocando o lower"):
-    """Passa a animação oficial do streamer (lower) em loop por cima dos clipes, sem a tela final.
+    """Passa a animação oficial do streamer (lower) uma vez só por cima dos clipes (sem repetir).
     Devolve False se o streamer não tem lower."""
     dados = info(streamer)
     if not dados.get("lower") or not (BASE / dados["lower"]).exists():
         return False
     y_gif, alt = dados.get("lower_faixa", (0, ALT))
-    filtro = (f"[1:v]crop={LARG}:{alt}:0:{y_gif},fps={FPS},format=rgba[lw];"
-              f"[0:v][lw]overlay=0:{dados.get('lower_y', y_gif)}:shortest=1:format=auto,format=yuv420p[v]")
+    corte = f"trim=duration={dados['lower_duracao']}," if dados.get("lower_duracao") else ""
+    inicio = float(dados.get("lower_inicio", 0))
+    filtro = (f"[1:v]{corte}setpts=PTS-STARTPTS+{inicio}/TB,crop={LARG}:{alt}:0:{y_gif},fps={FPS},"
+              f"format=rgba[lw];"
+              f"[0:v][lw]overlay=0:{dados.get('lower_y', y_gif)}:eof_action=pass:format=auto,format=yuv420p[v]")
     rodar_ffmpeg(["ffmpeg", "-y", "-loglevel", "error", "-i", str(entrada),
-                  "-stream_loop", "-1", "-i", str(BASE / dados["lower"]),
+                  "-i", str(BASE / dados["lower"]),
                   "-filter_complex", filtro, "-map", "[v]", "-map", "0:a?", *VIDEO_OPTS, "-c:a", "copy",
                   str(saida)],
                  duracao(entrada), prog or (lambda *a: None), etapa)

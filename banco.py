@@ -40,15 +40,18 @@ def conectar():
     con = sqlite3.connect(DB)
     con.row_factory = sqlite3.Row
     con.executescript(ESQUEMA)
-    colunas = {r[1] for r in con.execute("PRAGMA table_info(videos)")}
-    if "url" not in colunas:  # link público do vídeo em 1080p (versão na nuvem)
-        con.execute("ALTER TABLE videos ADD COLUMN url TEXT")
-    if "youtube" not in colunas:  # link do Short publicado
-        con.execute("ALTER TABLE videos ADD COLUMN youtube TEXT")
-    if "jogo" not in {r[1] for r in con.execute("PRAGMA table_info(clipes)")}:
-        con.execute("ALTER TABLE clipes ADD COLUMN jogo TEXT")  # categoria na Twitch/Kick (arte da divisão)
-    if "gancho" not in colunas:  # título da faixa amarela escolhido pelo Rodrigo no Telegram
-        con.execute("ALTER TABLE videos ADD COLUMN gancho TEXT")
+    # Colunas novas. Duas threads do bot podem abrir o banco juntas e as duas tentarem criar a mesma
+    # coluna; quem chega depois só ignora o "duplicate column".
+    for tabela, coluna in (("videos", "url"),      # link público do vídeo em 1080p (versão na nuvem)
+                           ("videos", "youtube"),  # link do Short publicado
+                           ("videos", "gancho"),   # título da faixa amarela escolhido no Telegram
+                           ("clipes", "jogo")):    # categoria na Twitch/Kick (arte da divisão)
+        if coluna not in {r[1] for r in con.execute(f"PRAGMA table_info({tabela})")}:
+            try:
+                con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} TEXT")
+            except sqlite3.OperationalError as e:
+                if "duplicate column" not in str(e):
+                    raise
     return con
 
 

@@ -32,7 +32,7 @@ jobs:
       CLIPADOR_HORARIOS: ${{ vars.CLIPADOR_HORARIOS || '18:00' }}
       CLIPADOR_POSTAR: ${{ vars.CLIPADOR_POSTAR || '12:00,18:00' }}
       CLIPADOR_POSTAR_DESDE: ${{ vars.CLIPADOR_POSTAR_DESDE || '2026-11-25' }}
-      CLIPADOR_POR_HORARIO: ${{ vars.CLIPADOR_POR_HORARIO || '2' }}
+      CLIPADOR_POR_STREAMER: ${{ vars.CLIPADOR_POR_STREAMER || '2' }}
       CLIPADOR_GERAR_TODOS: ${{ inputs.gerar_todos || 'false' }}
       CLIPADOR_MAX_MINUTOS: "3"
       CLIPADOR_MAX_LOTE_MIN: "45"

@@ -1,6 +1,15 @@
 # Clipador
 
-Busca os clipes mais vistos do streamer na Twitch, junta 3 a 6 clipes num vídeo de 65 a 90 segundos no padrão 9:16 (facecam em cima, gameplay embaixo, crédito do streamer e tela final com o nosso @) e envia no Telegram com os botões Aprovar, Reprovar e Editar legenda.
+Busca os clipes mais vistos do streamer na Twitch ou na Kick, junta 3 a 6 clipes num vídeo de 65 a 90 segundos no padrão 9:16 (facecam em cima, gameplay embaixo, crédito do streamer e o nosso @ pequeno num canto) e envia no Telegram com os botões Aprovar, Reprovar, Editar legenda e a escolha do gancho.
+
+Padrão visual desde 29/11/2026 (pesquisa de retenção):
+- sem tela final: o vídeo termina no auge e emenda no começo (loop); o @ fica pequeno no canto;
+- um assunto por vídeo: clipes da mesma live (mesmo dia), com contador "2/3" e o título do clipe em faixa amarela em cada troca;
+- o 1º clipe começa ~1 s antes do primeiro pico de reação; zoom rápido na facecam nos gritos; facecam maior (760 px);
+- whoosh curto nas trocas (gerado com ruído, sem direitos autorais);
+- legenda falada mais alta, com a palavra mais forte em amarelo; nos vídeos do Paulinho, logo abaixo do lower;
+- gancho: 3 sugestões no Telegram (ou escreva o seu); o escolhido entra na postagem;
+- versão curta opcional (CLIPADOR_CURTO_REDES=youtube,instagram,facebook): só até o fim do clipe mais forte, 20 a 50 s.
 
 ## Rodar na nuvem (GitHub Actions, sem PC ligado)
 
@@ -11,7 +20,7 @@ Configuração (uma vez):
 1. No repositório, vá em **Settings > Secrets and variables > Actions > New repository secret** e crie:
    - `TELEGRAM_TOKEN`: o token do BotFather
    - `TELEGRAM_CHAT_ID`: o número do seu chat
-2. Na aba **Variables** (mesma tela), opcional: `CLIPADOR_ARROBA` (ex.: `@clipador`) e `CLIPADOR_HORARIOS` (padrão `18:00`, horário de Brasília) e `CLIPADOR_POR_HORARIO` (padrão `2`: toda noite às 18h ele monta os 2 vídeos do dia seguinte).
+2. Na aba **Variables** (mesma tela), opcional: `CLIPADOR_ARROBA` (ex.: `@clipador`) e `CLIPADOR_HORARIOS` (padrão `18:00`, horário de Brasília) e `CLIPADOR_POR_STREAMER` (padrão `2`: toda noite às 18h ele manda no Telegram 2 vídeos de cada streamer, para os posts do dia seguinte).
 3. Na aba **Actions**, abra "Clipador" e clique em **Run workflow** para ligar na hora. Depois ele se religa sozinho a cada 6 horas.
 
 Não deixe o bot ligado no PC ao mesmo tempo: dois bots com o mesmo token brigam pelas mensagens.
@@ -62,6 +71,7 @@ Para mudar token, @ ou horários depois: abra o arquivo `.env` com o Bloco de No
 No chat do bot:
 
 - `/gerar` monta um vídeo novo do alanzoka e envia para aprovação. Uma mensagem com barra de progresso mostra cada etapa.
+- `/gerar paulinholokobr` monta um vídeo do Paulinho o Loko (clipes da Kick). Sem nome, sai do alanzoka.
 - `/gerar todos` monta todos os vídeos que o estoque de clipes permite (portfólio); `/gerar 5` monta 5. Se o turno acabar no meio, o próximo continua.
 - **Aprovar** move o vídeo para `dados/aprovados/`, de onde ele vai para a publicação.
 - **Reprovar** pede o motivo. "Corte ruim" devolve os clipes para uma nova montagem; os outros motivos descartam os clipes.
@@ -73,11 +83,34 @@ No chat do bot:
 
 O bot só responde ao chat do `TELEGRAM_CHAT_ID`.
 
+## Streamers
+
+A lista fica em `STREAMERS_INFO`, no `config.py`. A chave é o canal (login) na plataforma, e cada streamer tem:
+
+- `plataforma`: `"twitch"` (busca pelo yt-dlp) ou `"kick"` (busca pela API pública da Kick);
+- `nome`: como aparece no título ("… | Paulinho o Loko #shorts");
+- `hashtags`: entram em toda legenda, em todas as redes;
+- `desde` (opcional): ignora clipes criados antes dessa data;
+- `periodos` (opcional): períodos de busca só desse streamer.
+
+Hoje são o **alanzoka** (Twitch) e o **Paulinho o Loko** (Kick, canal `paulinholokobr`). O bisteconee saiu da lista, mas os vídeos dele que já estão no banco continuam publicando normalmente.
+
+O Paulinho o Loko entra pelo **Campeonato de Cortes da Viewx**. Por isso só são usados clipes a partir de **17/10/2026** e toda publicação leva **#paulinhooloko**. Se a hashtag sumir da legenda (por exemplo, numa legenda editada no Telegram), o bot coloca de volta antes de postar. O que o bot faz sozinho para seguir as regras do campeonato (`"campeonato": True` no streamer):
+
+- Legenda e título vêm dos títulos dos clipes, em português. Títulos ruins ("pp", "fff") ou com aposta ou link ficam de fora.
+- Antes de postar, tira da legenda e do título qualquer linha com link ou menção a casas de apostas, jogos de azar, cupom ou afiliado (regras 16 e 17), e recoloca a `#paulinhooloko` (regra 8).
+- Hashtags ligadas ao corte: `#paulinhooloko #cortes #shorts`, sem o nome da plataforma.
+- Nunca posta o mesmo vídeo duas vezes na mesma rede (regra 14). Cada clipe entra em um vídeo só.
+- O lower oficial do Paulinho (`assets/lower_paulinho.gif`) passa em loop por cima dos clipes, entre o gancho e a legenda falada.
+- Na aprovação, o Telegram mostra um lembrete do que só dá para conferir olhando: logo de casa de aposta na tela, corte fora de contexto e repost de vídeo do próprio Paulinho.
+
+A API da Kick fica atrás do Cloudflare. O bot usa o `curl_cffi` (já no `requirements.txt`) para o pedido sair como um Chrome de verdade; sem ele, tenta com o `requests`. O vídeo de cada clipe vem direto da CDN da Kick, sem passar pelo site. Se a busca de um streamer falhar, os outros continuam.
+
 ## Rodar sozinho no seu PC
 
 1. Teste antes com o **Abrir Clipador.bat**: mande `/gerar` e veja o vídeo chegar.
 2. Feche essa janela e dê dois cliques em `instalar_inicio_automatico.bat`. A partir daí o Clipador liga sozinho, sem janela, sempre que o Windows iniciar, e religa sozinho se cair.
-3. Nos horários de `CLIPADOR_HORARIOS` no `.env` (padrão 18:00, 2 vídeos) ele monta os vídeos e manda no Telegram. Você só aprova.
+3. Nos horários de `CLIPADOR_HORARIOS` no `.env` (padrão 18:00, 2 vídeos de cada streamer) ele monta os vídeos e manda no Telegram. Você só aprova.
 4. Para o PC não dormir: Configurações > Sistema > Energia > Suspensão: "Nunca" quando ligado na tomada.
 
 O que acontece fica registrado em `clipador.log`. Para parar de vez, apague o arquivo `Clipador.vbs` da pasta de inicialização (o instalador mostra onde ele fica) e reinicie o PC.
@@ -89,7 +122,7 @@ Mais tarde, para rodar 24 horas sem o PC, o mesmo código vai para um servidor n
 | Arquivo | O que faz |
 | --- | --- |
 | `config.py` | Streamers autorizados, duração, @, pastas |
-| `coletar.py` | Lista os clipes mais vistos na Twitch |
+| `coletar.py` | Lista os clipes mais vistos na Twitch e na Kick |
 | `montar.py` | Escolhe, baixa, acha a facecam, monta o 9:16 e junta |
 | `telegram_bot.py` | Envia para aprovação e registra a decisão |
 | `Abrir Clipador.bat` | Dois cliques: configura, instala e liga o bot com janela |

@@ -21,14 +21,15 @@ from requests_toolbelt import MultipartEncoder, MultipartEncoderMonitor
 
 import banco
 import coletar
+import ganchos
 import montar
 import nuvem
 import metricool
 import youtube
 from progresso import Progresso
-from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_HORARIO, POSTAR_DESDE, POSTAR_HORARIOS,
+from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_STREAMER, POSTAR_DESDE, POSTAR_HORARIOS,
                     PRONTOS, STREAMERS,
-                    TELEGRAM_CHAT_ID, TELEGRAM_TOKEN)
+                    TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, campeonato, tags, texto_proibido)
 
 API = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}"
 MOTIVOS = {
@@ -90,18 +91,48 @@ def avisar(texto, chat=None):
     chamar("sendMessage", chat_id=chat or TELEGRAM_CHAT_ID, text=texto)
 
 
+def sugestoes_gancho(vid):
+    v = banco.video(vid)
+    return ganchos.sugerir(v["streamer"], banco.clipes_do_video(vid)) if v else []
+
+
+def botoes_gancho(vid):
+    """Escolha do gancho (faixa amarela dos 3 primeiros segundos): 3 sugestões ou um escrito na hora."""
+    linhas = [[{"text": f"🪝 {g[:40]}", "callback_data": f"gc:{vid}:{k}"}]
+              for k, g in enumerate(sugestoes_gancho(vid))]
+    linhas.append([{"text": "✍️ Escrever o gancho", "callback_data": f"gw:{vid}"}])
+    return linhas
+
+
 def botoes_decisao(vid):
     return {"inline_keyboard": [
         [{"text": "✅ Aprovar", "callback_data": f"ap:{vid}"},
          {"text": "❌ Reprovar", "callback_data": f"rp:{vid}"}],
         [{"text": "✏️ Editar legenda", "callback_data": f"ed:{vid}"}],
+        *botoes_gancho(vid),
     ]}
+
+
+def botoes_atuais(v):
+    """Depois de aprovado só sobra a escolha do gancho (ele entra na hora de postar)."""
+    return {"inline_keyboard": botoes_gancho(v["id"])} if v["status"] == "aprovado" else botoes_decisao(v["id"])
+
+
+# Regras do campeonato que só dá para conferir olhando o vídeo
+CONFERIR_CAMPEONATO = ("\n\n⚠️ Campeonato: aprove só se não aparece logo/menção de casa de aposta, "
+                       "o corte não tira nada de contexto nem prejudica a imagem de ninguém, e não é repost "
+                       "do próprio Paulinho.")
 
 
 def texto_video(v):
     clipes = json.loads(v["clipes"])
-    return (f"🎬 Vídeo #{v['id']} · {v['streamer']} · {v['duracao']:.0f}s · {len(clipes)} clipes\n\n"
-            f"Legenda sugerida:\n{v['legenda']}")[:1024]
+    aviso = CONFERIR_CAMPEONATO if campeonato(v["streamer"]) else ""
+    topo = "✅ APROVADO\n\n" if v.get("status") == "aprovado" else ""
+    gancho = (f"🪝 Gancho: {v['gancho']}" if v.get("gancho")
+              else "🪝 Gancho: escolha um abaixo (ou o bot escreve um na hora de postar)")
+    return (f"{topo}🎬 Vídeo #{v['id']} · {v['streamer']} · {v['duracao']:.0f}s · {len(clipes)} clipes\n"
+            f"{gancho}\n\n"
+            f"Legenda sugerida:\n{v['legenda'][:1024 - 320 - len(aviso)]}{aviso}")[:1024]
 
 
 def nova_barra(titulo, chat=None):
@@ -159,7 +190,7 @@ def publicar_youtube(vid, chat=None):
         clipes = [c for c in banco.clipes_do_video(vid)]
         titulo, descricao = youtube.titulo_e_descricao(v, clipes)
         link, privacidade = youtube.publicar(v["arquivo"], titulo, descricao,
-                                             tags=[v["streamer"], "twitch", "clipes", "shorts"],
+                                             tags=tags(v["streamer"]),
                                              prog=barra.atualizar)
         banco.atualizar_video(vid, youtube=link)
         nuvem.salvar_estado(f"vídeo {vid} no YouTube")
@@ -328,7 +359,7 @@ def gerar_e_enviar(streamer, chat, buscar=True, esperar=False):
     try:
         barra = nova_barra(f"🎬 Clipador · {streamer}", chat)
         if buscar:
-            barra.atualizar(0, "Buscando os clipes mais vistos na Twitch", True)
+            barra.atualizar(0, "Buscando os clipes mais vistos nas lives", True)
             coletar.coletar()
         vid = montar.gerar_video(streamer, barra.faixa(5, 75))
         if vid is None:
@@ -380,13 +411,44 @@ def gerar_varios(streamer, chat, quantidade=None):
     avisar(f"✅ Lote pronto: {feitos} vídeo(s) de {streamer} enviados para aprovação.\n{texto_estoque()}", chat)
 
 
+def gerar_fila(fila, chat):
+    """Monta um vídeo para cada streamer da fila (ex.: ["alanzoka", "paulinholokobr"]) e envia.
+    A fila fica salva no banco: se o turno acabar no meio, o próximo turno continua."""
+    fila, feitos, erros, primeiro = list(fila), [], 0, True
+    banco.definir_meta("lote", json.dumps({"fila": fila}))
+    nuvem.salvar_estado("fila iniciada")
+    while fila:
+        if NA_NUVEM and time.time() > _inicio + MAX_LOTE_MIN * 60:
+            print("Tempo desta execução esgotado: a próxima continua a fila.")
+            return
+        vid = gerar_e_enviar(fila[0], chat, buscar=primeiro, esperar=True)
+        primeiro = False
+        if vid is False:
+            erros += 1
+            if erros < 3:
+                time.sleep(30)
+                continue
+            erros = 0  # desiste deste streamer e segue para o próximo
+        elif vid is not None:
+            feitos.append(f"#{vid} ({fila[0]})")
+        fila = fila[1:]
+        banco.definir_meta("lote", json.dumps({"fila": fila}) if fila else "")
+        nuvem.salvar_estado(f"fila: {len(fila)} restante(s)")
+    nuvem.salvar_estado("fila concluída")
+    if feitos:
+        print(f"Fila pronta: {', '.join(feitos)}")
+
+
 def continuar_lote():
     """Retoma um lote que ficou pela metade no turno anterior."""
     try:
         lote = json.loads(banco.meta("lote", "") or "null")
     except ValueError:
         lote = None
-    if lote and lote.get("restante") not in (0, None):
+    if lote and lote.get("fila"):
+        print(f"Retomando fila: {lote}")
+        gerar_fila(lote["fila"], TELEGRAM_CHAT_ID)
+    elif lote and lote.get("restante") not in (0, None):
         q = None if lote["restante"] == "todos" else lote["restante"]
         print(f"Retomando lote: {lote}")
         gerar_varios(lote["streamer"], TELEGRAM_CHAT_ID, q)
@@ -410,7 +472,8 @@ def decidir(cb):
         nuvem.salvar_estado(f"vídeo {vid} aprovado")
         link = f"\n\nArquivo para postar: {v['url']}" if v.get("url") else ""
         chamar("editMessageCaption", chat_id=chat, message_id=msg_id,
-               caption=(f"✅ APROVADO{link}\n\n{texto_video(banco.video(vid))}")[:1024])
+               caption=(f"{texto_video(banco.video(vid))}{link}")[:1024],
+               reply_markup={"inline_keyboard": botoes_gancho(vid)})
         em_fundo(publicar, vid, chat)
         return "Aprovado"
 
@@ -435,6 +498,24 @@ def decidir(cb):
                caption=f"❌ REPROVADO: {MOTIVOS.get(motivo, motivo)}\n\n{texto_video(v)}"[:1024])
         return "Reprovado"
 
+    if acao == "gc":
+        opcoes = sugestoes_gancho(vid)
+        k = int(resto.split(":")[1])
+        if k >= len(opcoes):
+            return "Opção não existe mais"
+        banco.atualizar_video(vid, gancho=opcoes[k])
+        nuvem.salvar_estado(f"gancho do vídeo {vid}")
+        v = banco.video(vid)
+        chamar("editMessageCaption", chat_id=chat, message_id=msg_id, caption=texto_video(v),
+               reply_markup=botoes_atuais(v))
+        return "Gancho escolhido"
+
+    if acao == "gw":
+        banco.definir_meta("gancho_pendente", vid)
+        avisar(f"Mande o gancho do vídeo #{vid} na próxima mensagem (até 44 letras, em português, "
+               "sem mentir sobre o que acontece no corte).", chat)
+        return ""
+
     if acao == "ed":
         banco.definir_meta("legenda_pendente", vid)
         avisar(f"Mande a nova legenda do vídeo #{vid} na próxima mensagem.", chat)
@@ -455,6 +536,23 @@ def tratar_mensagem(m):
         return
     if str(chat) != str(TELEGRAM_CHAT_ID):
         return  # ignora qualquer outro chat
+    gancho_pendente = banco.meta("gancho_pendente", "")
+    if gancho_pendente and not texto.startswith("/"):
+        vid = int(gancho_pendente)
+        banco.definir_meta("gancho_pendente", "")
+        v = banco.video(vid)
+        if texto_proibido(texto):
+            avisar("Esse gancho tem link ou menção a aposta/divulgação, que o campeonato proíbe. "
+                   "Toque em ✍️ de novo e mande outro.", chat)
+            return
+        banco.atualizar_video(vid, gancho=" ".join(texto.split())[:60])
+        nuvem.salvar_estado(f"gancho do vídeo {vid}")
+        v = banco.video(vid)
+        if v["telegram_msg"]:
+            chamar("editMessageCaption", chat_id=chat, message_id=v["telegram_msg"],
+                   caption=texto_video(v), reply_markup=botoes_atuais(v))
+        avisar(f"Gancho do vídeo #{vid}: {v['gancho']}", chat)
+        return
     pendente = banco.meta("legenda_pendente", "")
     if pendente and not texto.startswith("/"):
         vid = int(pendente)
@@ -464,7 +562,7 @@ def tratar_mensagem(m):
         v = banco.video(vid)
         if v["telegram_msg"]:
             chamar("editMessageCaption", chat_id=chat, message_id=v["telegram_msg"],
-                   caption=texto_video(v), reply_markup=botoes_decisao(vid))
+                   caption=texto_video(v), reply_markup=botoes_atuais(v))
         avisar(f"Legenda do vídeo #{vid} atualizada.", chat)
         return
     if texto.startswith("/gerar"):
@@ -546,25 +644,20 @@ def _horario_devido(agora):
 
 
 def agendador():
-    """Nos horários do .env, monta POR_HORARIO vídeos e envia (um streamer por vez, em rodízio).
+    """Nos horários do .env, monta POR_STREAMER vídeo(s) de cada streamer e envia para aprovação.
     Se o bot estava desligado na hora certa, faz assim que ligar (até 3 h depois)."""
     while True:
         try:
             chave, feitos = _horario_devido(datetime.now())
             if chave and _auto_ligado():
                 banco.definir_meta("horarios_feitos", json.dumps((feitos + [chave])[-20:]))
-                n = int(banco.meta("proximo_streamer", "0"))
-                banco.definir_meta("proximo_streamer", n + 1)
-                streamer = STREAMERS[n % len(STREAMERS)]
-                print(f"[{chave}] geração automática: {POR_HORARIO} vídeo(s) de {streamer}")
+                fila = [s for s in STREAMERS for _ in range(POR_STREAMER)]
+                print(f"[{chave}] geração automática: {', '.join(fila)}")
                 if banco.meta("lote", ""):
                     print("Já há um lote em andamento; ele cobre este horário.")
-                elif POR_HORARIO > 1:
-                    with _trabalho():
-                        gerar_varios(streamer, TELEGRAM_CHAT_ID, POR_HORARIO)
                 else:
                     with _trabalho():
-                        gerar_e_enviar(streamer, TELEGRAM_CHAT_ID)
+                        gerar_fila(fila, TELEGRAM_CHAT_ID)
         except Exception:
             print(_ocultar(traceback.format_exc()))
         time.sleep(20)
@@ -599,6 +692,12 @@ def rodar_bot():
     ])
     if TELEGRAM_CHAT_ID and os.getenv("CLIPADOR_GERAR_TODOS", "").lower() == "true" and not banco.meta("lote", ""):
         banco.definir_meta("lote", json.dumps({"streamer": STREAMERS[0], "restante": "todos"}))
+    # CLIPADOR_GERAR="paulinholokobr:10" monta 10 vídeos desse streamer nesta execução (fila salva no banco)
+    pedido = os.getenv("CLIPADOR_GERAR", "")
+    if TELEGRAM_CHAT_ID and pedido and not banco.meta("lote", ""):
+        st, _, qtd = pedido.partition(":")
+        if st in STREAMERS:
+            banco.definir_meta("lote", json.dumps({"fila": [st] * int(qtd or 1)}))
     if TELEGRAM_CHAT_ID:
         em_fundo(continuar_lote)
     if TELEGRAM_CHAT_ID and HORARIOS:

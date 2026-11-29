@@ -10,6 +10,8 @@ from pathlib import Path
 
 import requests
 
+from config import campeonato, garantir_hashtags, limpar_texto, nome, titulo_bom
+
 CLIENT_ID = os.getenv("YOUTUBE_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("YOUTUBE_CLIENT_SECRET", "")
 REFRESH_TOKEN = os.getenv("YOUTUBE_REFRESH_TOKEN", "")
@@ -34,11 +36,16 @@ def _token_de_acesso():
 
 def titulo_e_descricao(video, clipes):
     """Título curto (até 100 caracteres) com #shorts; a legenda vira a descrição."""
-    base = (clipes[0]["titulo"] if clipes else "") or f"Melhores momentos de {video['streamer']}"
-    titulo = f"{base.strip()} | {video['streamer']} #shorts"
+    quem = nome(video["streamer"])
+    base = clipes[0]["titulo"] if clipes else ""
+    if campeonato(video["streamer"]):
+        bons = [c["titulo"] for c in clipes if titulo_bom(c["titulo"])]
+        base = limpar_texto(video["streamer"], bons[0] if bons else "")
+    base = base or f"Melhores momentos de {quem}"
+    titulo = f"{base.strip()} | {quem} #shorts"
     if len(titulo) > 100:
-        titulo = base.strip()[: 100 - len(f" | {video['streamer']} #shorts") - 1] + f"… | {video['streamer']} #shorts"
-    return titulo, video["legenda"] or ""
+        titulo = base.strip()[: 100 - len(f" | {quem} #shorts") - 1] + f"… | {quem} #shorts"
+    return titulo, garantir_hashtags(video["streamer"], video["legenda"])
 
 
 def publicar(arquivo, titulo, descricao, tags=(), prog=None):

@@ -45,6 +45,8 @@ def conectar():
         con.execute("ALTER TABLE videos ADD COLUMN url TEXT")
     if "youtube" not in colunas:  # link do Short publicado
         con.execute("ALTER TABLE videos ADD COLUMN youtube TEXT")
+    if "jogo" not in {r[1] for r in con.execute("PRAGMA table_info(clipes)")}:
+        con.execute("ALTER TABLE clipes ADD COLUMN jogo TEXT")  # categoria na Twitch/Kick (arte da divisão)
     if "gancho" not in colunas:  # título da faixa amarela escolhido pelo Rodrigo no Telegram
         con.execute("ALTER TABLE videos ADD COLUMN gancho TEXT")
     return con
@@ -66,10 +68,11 @@ def salvar_clipes(clipes):
     with conectar() as con:
         for c in clipes:
             con.execute(
-                """INSERT INTO clipes (id, streamer, titulo, url, duracao, views, data)
-                   VALUES (?,?,?,?,?,?,?)
-                   ON CONFLICT(id) DO UPDATE SET views=excluded.views, titulo=excluded.titulo, url=excluded.url""",
-                (c["id"], c["streamer"], c["titulo"], c["url"], c["duracao"], c["views"], c["data"]),
+                """INSERT INTO clipes (id, streamer, titulo, url, duracao, views, data, jogo)
+                   VALUES (?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET views=excluded.views, titulo=excluded.titulo, url=excluded.url,
+                       jogo=COALESCE(excluded.jogo, clipes.jogo)""",
+                (c["id"], c["streamer"], c["titulo"], c["url"], c["duracao"], c["views"], c["data"], c.get("jogo")),
             )
 
 

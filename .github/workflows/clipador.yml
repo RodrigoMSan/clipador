@@ -28,7 +28,7 @@ jobs:
       PYTHONIOENCODING: utf-8
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      CLIPADOR_ARROBA: ${{ vars.CLIPADOR_ARROBA || '@clipador' }}
+      CLIPADOR_ARROBA: ${{ vars.CLIPADOR_ARROBA || '@playclips' }}
       CLIPADOR_HORARIOS: ${{ vars.CLIPADOR_HORARIOS || '18:00' }}
       CLIPADOR_POSTAR: ${{ vars.CLIPADOR_POSTAR || '12:00,18:00' }}
       CLIPADOR_POSTAR_DESDE: ${{ vars.CLIPADOR_POSTAR_DESDE || '2026-11-25' }}

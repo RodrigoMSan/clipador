@@ -17,9 +17,9 @@ import cv2
 
 import banco
 from progresso import SemProgresso
-from config import (BASE, BRUTOS, CLIPE_MIN, DADOS, DURACAO_MAX, DURACAO_MIN, FACECAM_SO_NO_CANTO,
-                    FOLGA_CORTES, FONTE, NOSSO_ARROBA, PRONTOS, campeonato, credito,
-                    hashtags, info, titulo_bom)
+from config import (BASE, BRUTOS, CLIPE_MIN, DADOS, DIVISAO, DIVISAO_Y, DURACAO_MAX, DURACAO_MIN,
+                    FACECAM_SO_NO_CANTO, FOLGA_CORTES, FONTE, NOSSO_ARROBA, PRONTOS, arte_divisao, campeonato,
+                    credito, hashtags, info, titulo_bom)
 
 LARG, ALT = 1080, 1920
 CAM_ALT = 760  # 40% da tela: em corte de live o rosto (a reação) é o que prende
@@ -292,9 +292,10 @@ def textos_do_clipe(streamer, topo_jogo, ordem=None, total=None, titulo=None):
 
 
 def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando", inicio=0.0, ordem=None, total=None,
-                 titulo=None, pontos=None):
+                 titulo=None, pontos=None, jogo=None):
     """Monta um clipe no 9:16. inicio: de onde começar (pico da reação); ordem/total: contador;
-    titulo: texto curto da troca (do 2º clipe em diante); pontos: volume_por_tempo(bruto)."""
+    titulo: texto curto da troca (do 2º clipe em diante); pontos: volume_por_tempo(bruto);
+    jogo: categoria do clipe na Twitch/Kick, escolhe a arte da divisão entre a facecam e o jogo."""
     cap = cv2.VideoCapture(str(bruto))
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     cap.release()
@@ -302,6 +303,10 @@ def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando", inicio=0.0
     if rosto and streamer in FACECAM_SO_NO_CANTO and not rosto_no_canto(rosto, w):
         rosto = None
     dur = duracao(bruto) - inicio
+    entradas = ["-i", str(bruto)]
+    arte = arte_divisao(jogo) if DIVISAO else None
+    if arte and not (BASE / arte).exists():
+        arte = None
     if rosto:
         cam = recorte_cam(rosto, w, h)
         jx, jy, jw, jh = recorte_jogo(cam, w, h)
@@ -317,13 +322,21 @@ def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando", inicio=0.0
                        f"[c1][cz]overlay=0:0:enable='{quando}'[cam];")
         else:
             facecam = f"[a]crop={cw}:{ch}:{cx}:{cy},scale={LARG}:{CAM_ALT}[cam];"
+        if arte:
+            # Arte temática do jogo no lugar da linha preta (fica entre o @ e o gancho, y 746 a 790)
+            entradas += ["-loop", "1", "-i", arte]
+            divisao = f"[pilha];[1:v]format=rgba[arte];[pilha][arte]overlay=0:{DIVISAO_Y}:shortest=1,"
+        else:
+            divisao = f",drawbox=x=0:y={CAM_ALT - 3}:w={LARG}:h=6:color=black@0.9:t=fill,"
         filtro = (
             f"[0:v]split=2[a][b];{facecam}"
             f"[b]crop={jw}:{jh}:{jx}:{jy},scale={LARG}:{JOGO_ALT}[jogo];"
-            f"[cam][jogo]vstack,drawbox=x=0:y={CAM_ALT - 3}:w={LARG}:h=6:color=black@0.9:t=fill,"
+            f"[cam][jogo]vstack{divisao}"
             f"{textos},setsar=1,fps={FPS}[v]"
         )
         layout = "facecam" + (f" (zoom em {len(janelas)} picos)" if janelas else "")
+        if arte:
+            layout += f", arte {Path(arte).stem}"
     else:
         # Sem webcam visível: quadro inteiro no meio, fundo desfocado
         textos = textos_do_clipe(streamer, MEIO_TOPO, ordem, total, titulo)
@@ -335,7 +348,7 @@ def montar_clipe(bruto, streamer, saida, prog=None, etapa="Montando", inicio=0.0
         )
         layout = "sem facecam"
     rodar_ffmpeg(["ffmpeg", "-y", "-loglevel", "error", *(["-ss", f"{inicio:.2f}"] if inicio else []),
-                  "-i", str(bruto), "-filter_complex", filtro,
+                  *entradas, "-filter_complex", filtro,
                   "-map", "[v]", "-map", "0:a?", *VIDEO_OPTS, *AUDIO_OPTS, str(saida)],
                  dur, prog or (lambda *a: None), etapa)
     return layout + (f", começa em {inicio:.1f}s" if inicio else "")
@@ -436,7 +449,8 @@ def gerar_video(streamer, prog=None):
             layouts.append(montar_clipe(bruto, streamer, parte,
                                         lambda p, e: prog(ini + fatia * (0.3 + 0.7 * p / 100), e),
                                         f"Montando clipe {i + 1} de {n} no 9:16", inicio=inicio,
-                                        ordem=i + 1, total=n, titulo=titulo, pontos=pontos))
+                                        ordem=i + 1, total=n, titulo=titulo, pontos=pontos,
+                                        jogo=c.get("jogo")))
             partes.append(_garantir_audio(parte, tmp))
             cortes.append((cortes[-1] if cortes else 0.0) + duracao(partes[-1]))
         prog(90, "Juntando os clipes")

@@ -137,7 +137,33 @@ CLIPE_MIN = 8
 
 # Nosso @, que aparece pequeno num canto o vídeo todo (marca d'água). Não há mais tela final:
 # o vídeo termina no auge e emenda no começo (loop), porque no Shorts cada replay conta como view.
-NOSSO_ARROBA = os.getenv("CLIPADOR_ARROBA", "@clipador")
+NOSSO_ARROBA = os.getenv("CLIPADOR_ARROBA", "@playclips")
+
+# Arte na faixa que divide a facecam e o jogo (pedido do Rodrigo em 29/11/2026), escolhida pelo jogo do
+# clipe (categoria da Twitch/Kick). Só cores e símbolos genéricos, sem logo oficial (regra 16 do campeonato).
+# As imagens saem do gerar_divisoes.py; jogo sem arte própria usa a "padrao" (cores da Playclips).
+# CLIPADOR_DIVISAO=0 volta para a linha preta simples.
+DIVISAO = os.getenv("CLIPADOR_DIVISAO", "1") != "0"
+DIVISAO_ALT = 44
+# A faixa vai de y 746 a 790: abaixo do @ e do crédito (que terminam ~740) e acima do gancho (792)
+DIVISAO_Y = 746
+# Trecho do nome da categoria (minúsculo) -> arte. A primeira que bater vale, por isso GTA VI antes de GTA V.
+DIVISOES = {
+    "grand theft auto vi": "gta6", "gta vi": "gta6", "gta 6": "gta6",
+    "grand theft auto v": "gta5", "gta v": "gta5", "gta 5": "gta5", "gta rp": "gta5",
+    "just chatting": "papo", "conversando": "papo", "irl": "papo", "talk shows": "papo",
+    "zelda": "aventura",
+    "phantom blade": "lamina",
+}
+
+
+def arte_divisao(jogo):
+    """Caminho (relativo à pasta do projeto) da arte da divisão para a categoria do clipe."""
+    j = f" {(jogo or '').lower()} "
+    for trecho, arte in DIVISOES.items():
+        if re.search(rf"(?<![a-z]){re.escape(trecho)}(?![a-z])", j):
+            return f"assets/divisoes/{arte}.png"
+    return "assets/divisoes/padrao.png"
 # Vídeos montados antes de 29/11/2026 terminam numa tela preta deste tamanho; a edição a corta fora.
 TELA_FINAL_ANTIGA_SEG = 2.5
 # Folga na soma dos clipes: o começo no pico e o corte de pausas tiram alguns segundos,

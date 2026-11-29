@@ -19,7 +19,9 @@ except ImportError:
 #   limite:     quantos clipes olhar por período (padrão CLIPES_POR_BUSCA), opcional
 #   campeonato: segue as regras do campeonato de cortes (sem links nem nome de plataforma na legenda,
 #               crédito na tela só com o nome, nada de apostas, aviso extra na aprovação), opcional
-#   lower:      animação oficial do streamer (GIF 1080x1920 sem fundo) que passa em loop por cima do vídeo,
+#   lower:      animação oficial do streamer (GIF 1080x1920 sem fundo) que passa UMA vez por cima do vídeo
+#               (pedido do Rodrigo em 29/11: sem repetir). lower_inicio = segundo em que entra;
+#               lower_duracao = quanto do GIF usar (corta a repetição que já vem dentro do arquivo),
 #               opcional. lower_faixa = (y, altura) da faixa animada dentro do GIF; lower_y = onde ela fica
 #               no nosso vídeo (entre o gancho, que termina por volta de y=950, e a legenda falada, ~1250)
 STREAMERS_INFO = {
@@ -29,7 +31,9 @@ STREAMERS_INFO = {
     # o mês tem centenas de clipes (muitos de outros participantes do campeonato), por isso o limite maior.
     "paulinholokobr": {"plataforma": "kick", "nome": "Paulinho o Loko", "hashtags": ["paulinhooloko"],
                        "desde": "2026-10-17", "periodos": ["all", "30d", "7d", "24hr"], "limite": 300, "campeonato": True,
-                       "lower": "assets/lower_paulinho.gif", "lower_faixa": (860, 200), "lower_y": 1040},
+                       "lower": "assets/lower_paulinho.gif", "lower_faixa": (860, 200), "lower_y": 1040,
+                       # o GIF tem a animação 2 vezes (8,8 s cada); passa só a primeira, uma vez, a partir de 1 s
+                       "lower_duracao": 8.8, "lower_inicio": 1.0},
 }
 STREAMERS = list(STREAMERS_INFO)
 

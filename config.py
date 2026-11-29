@@ -16,6 +16,7 @@ except ImportError:
 #   hashtags:   entram em toda legenda (campeonatos de cortes exigem a hashtag deles)
 #   desde:      ignora clipes criados antes desta data (AAAA-MM-DD), opcional
 #   periodos:   períodos de busca só deste streamer (mesmo formato de CLIPADOR_PERIODOS), opcional
+#   limite:     quantos clipes olhar por período (padrão CLIPES_POR_BUSCA), opcional
 #   campeonato: segue as regras do campeonato de cortes (sem links nem nome de plataforma na legenda,
 #               crédito na tela só com o nome, nada de apostas, aviso extra na aprovação), opcional
 #   lower:      animação oficial do streamer (GIF 1080x1920 sem fundo) que passa em loop por cima do vídeo,
@@ -24,9 +25,10 @@ except ImportError:
 STREAMERS_INFO = {
     "alanzoka": {"plataforma": "twitch", "nome": "alanzoka", "hashtags": ["alanzoka"]},
     # Campeonato de Cortes do Paulinho o Loko na Viewx: só valem lives e vídeos a partir de 17/10/2026,
-    # com #paulinhooloko em todo post. Como os clipes antigos não contam, busca os do mês, semana e dia.
+    # com #paulinhooloko em todo post. "all" traz os de 17 a 30/10 (os anteriores são descartados pelo "desde");
+    # o mês tem centenas de clipes (muitos de outros participantes do campeonato), por isso o limite maior.
     "paulinholokobr": {"plataforma": "kick", "nome": "Paulinho o Loko", "hashtags": ["paulinhooloko"],
-                       "desde": "2026-10-17", "periodos": ["30d", "7d", "24hr"], "campeonato": True,
+                       "desde": "2026-10-17", "periodos": ["all", "30d", "7d", "24hr"], "limite": 300, "campeonato": True,
                        "lower": "assets/lower_paulinho.gif", "lower_faixa": (860, 200), "lower_y": 1040},
 }
 STREAMERS = list(STREAMERS_INFO)

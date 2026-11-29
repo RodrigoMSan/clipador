@@ -40,6 +40,7 @@ def listar_clipes_twitch(streamer, periodo, limite=CLIPES_POR_BUSCA):
             "duracao": float(e.get("duration") or 0),
             "views": int(e.get("view_count") or 0),
             "data": e.get("upload_date") or "",
+            "jogo": (e.get("categories") or [None])[0],  # jogo/categoria do clipe (arte da divisão)
         })
     return clipes
 
@@ -78,6 +79,7 @@ def listar_clipes_kick(canal, periodo, limite=CLIPES_POR_BUSCA):
                 "duracao": float(c.get("duration") or 0),
                 "views": int(c.get("view_count") or c.get("views") or 0),
                 "data": (c.get("created_at") or "")[:10].replace("-", ""),  # AAAAMMDD, como na Twitch
+                "jogo": (c.get("category") or {}).get("name"),  # ex.: "Grand Theft Auto VI (GTA)"
             })
         cursor = dados.get("nextCursor")
         if not cursor or not dados.get("clips"):

@@ -88,7 +88,8 @@ def listar_clipes_kick(canal, periodo, limite=CLIPES_POR_BUSCA):
     return clipes[:limite]
 
 
-def listar_clipes(streamer, periodo, limite=CLIPES_POR_BUSCA):
+def listar_clipes(streamer, periodo, limite=None):
+    limite = limite or info(streamer).get("limite", CLIPES_POR_BUSCA)
     if info(streamer)["plataforma"] == "kick":
         clipes = listar_clipes_kick(streamer, periodo, limite)
     else:

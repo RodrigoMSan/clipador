@@ -16,6 +16,7 @@ except ImportError:
 #   hashtags:   entram em toda legenda (campeonatos de cortes exigem a hashtag deles)
 #   desde:      ignora clipes criados antes desta data (AAAA-MM-DD), opcional
 #   periodos:   períodos de busca só deste streamer (mesmo formato de CLIPADOR_PERIODOS), opcional
+#   limite:     quantos clipes olhar por período (padrão CLIPES_POR_BUSCA), opcional
 #   campeonato: segue as regras do campeonato de cortes (sem links nem nome de plataforma na legenda,
 #               crédito na tela só com o nome, nada de apostas, aviso extra na aprovação), opcional
 #   lower:      animação oficial do streamer (GIF 1080x1920 sem fundo) que passa em loop por cima do vídeo,
@@ -24,9 +25,10 @@ except ImportError:
 STREAMERS_INFO = {
     "alanzoka": {"plataforma": "twitch", "nome": "alanzoka", "hashtags": ["alanzoka"]},
     # Campeonato de Cortes do Paulinho o Loko na Viewx: só valem lives e vídeos a partir de 17/10/2026,
-    # com #paulinhooloko em todo post. Como os clipes antigos não contam, busca os do mês, semana e dia.
+    # com #paulinhooloko em todo post. "all" traz os de 17 a 30/10 (os anteriores são descartados pelo "desde");
+    # o mês tem centenas de clipes (muitos de outros participantes do campeonato), por isso o limite maior.
     "paulinholokobr": {"plataforma": "kick", "nome": "Paulinho o Loko", "hashtags": ["paulinhooloko"],
-                       "desde": "2026-10-17", "periodos": ["30d", "7d", "24hr"], "campeonato": True,
+                       "desde": "2026-10-17", "periodos": ["all", "30d", "7d", "24hr"], "limite": 300, "campeonato": True,
                        "lower": "assets/lower_paulinho.gif", "lower_faixa": (860, 200), "lower_y": 1040},
 }
 STREAMERS = list(STREAMERS_INFO)
@@ -149,8 +151,9 @@ HORARIOS = [h.strip() for h in os.getenv("CLIPADOR_HORARIOS", "18:00").split(","
 POSTAR_HORARIOS = [h.strip() for h in os.getenv("CLIPADOR_POSTAR", "12:00,18:00").split(",") if h.strip()]
 # Só começa a postar a partir desta data (AAAA-MM-DD); antes disso o Metricool cuida.
 POSTAR_DESDE = os.getenv("CLIPADOR_POSTAR_DESDE", "")
-# Quantos vídeos montar em cada horário (padrão: 2, os posts das 12h e 18h do dia seguinte)
-POR_HORARIO = int(os.getenv("CLIPADOR_POR_HORARIO", "2") or 2)
+# Quantos vídeos de CADA streamer montar em cada horário (pedido do Rodrigo em 29/11: todo dia às 18h,
+# dois do alanzoka e dois do Paulinho no Telegram).
+POR_STREAMER = int(os.getenv("CLIPADOR_POR_STREAMER", "2") or 2)
 
 # Caminho relativo à pasta do projeto (evita o "C:" do Windows quebrar o filtro do FFmpeg)
 FONTE = "assets/InterDisplay-Bold.otf"

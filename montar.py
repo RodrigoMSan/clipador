@@ -481,7 +481,9 @@ def gerar_video(streamer, prog=None):
             if aplicar_lower(juntos, streamer, com_lower):
                 juntos = com_lower
         prog(96, "Efeito sonoro nas trocas de clipe")
-        nome = f"{streamer}_{'-'.join(c['id'][:6] for c in clipes)}.mp4"
+        # Final do id: os ids da Kick começam todos com "clip_0", então o começo repetia o nome
+        # e um vídeo novo sobrescrevia o anterior no link público (vídeos duplicados nas redes).
+        nome = f"{streamer}_{'-'.join(c['id'].removeprefix('clip_')[-8:] for c in clipes)}.mp4"
         saida = PRONTOS / nome
         com_transicoes(juntos, cortes[:-1], saida, cortes)
     dur = duracao(saida)

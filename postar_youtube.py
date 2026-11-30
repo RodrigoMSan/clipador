@@ -141,6 +141,11 @@ def main():
         return
     if not v.get("url"):
         sys.exit(f"O vídeo {v['id']} não tem link público.")
+    outros = [r[0] for r in con.execute("SELECT id FROM videos WHERE url=? AND id<>?", (v["url"], v["id"]))]
+    if outros:
+        # o link guarda só o último vídeo enviado com esse nome: postar daria o vídeo de outro id
+        sys.exit(f"LINK_REPETIDO: o vídeo {v['id']} tem o mesmo link dos vídeos {outros}; "
+                 "gere de novo antes de postar.")
     original = pasta / f"video_{v['id']}.mp4"
     _baixar(v["url"], original)
     arquivo, editado = _editar(original, gancho, v["streamer"])

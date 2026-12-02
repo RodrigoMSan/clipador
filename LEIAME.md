@@ -41,7 +41,7 @@ Se der erro, `/publicar 3` tenta de novo.
 
 ## YouTube direto (sem Metricool)
 
-O bot publica no YouTube um vídeo aprovado em cada horário de `CLIPADOR_POSTAR` (padrão `12:00,18:00`): primeiro os de clipes dos últimos 3 dias, depois o portfólio. O link chega no Telegram. Vídeos listados em `ja_publicados.txt` são pulados. Se der erro, `/publicar 3` tenta de novo (3 = número do vídeo). Sem senha: usa uma autorização do Google.
+O bot publica 2 vídeos aprovados em cada horário de `CLIPADOR_POSTAR` (padrão `12:00,18:00`, ou seja, 4 por dia; mude com `CLIPADOR_POSTAR_POR_HORARIO`): sempre os aprovados mais novos primeiro. O link chega no Telegram. Vídeos listados em `ja_publicados.txt` são pulados. Se der erro, `/publicar 3` tenta de novo (3 = número do vídeo). Sem senha: usa uma autorização do Google.
 
 Configuração (uma vez, ~15 min), tudo no navegador:
 

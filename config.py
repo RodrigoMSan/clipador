@@ -187,9 +187,11 @@ CURTO_REDES = [r.strip() for r in os.getenv("CLIPADOR_CURTO_REDES", "").split(",
 # Horários em que o bot monta e envia vídeos sozinho (horário do computador), separados por vírgula.
 # Deixe vazio para só gerar quando você mandar /gerar.
 HORARIOS = [h.strip() for h in os.getenv("CLIPADOR_HORARIOS", "18:00").split(",") if h.strip()]
-# Horários em que o bot publica sozinho o próximo vídeo aprovado no YouTube (um por horário).
+# Horários em que o bot publica sozinho os próximos vídeos aprovados (POSTAR_POR_HORARIO por horário).
 # Vazio: publica logo depois do Aprovar (comportamento antigo).
 POSTAR_HORARIOS = [h.strip() for h in os.getenv("CLIPADOR_POSTAR", "12:00,18:00").split(",") if h.strip()]
+# Quantos vídeos postar em cada horário (Rodrigo, 02/12: 4 por dia, 2 às 12h e 2 às 18h).
+POSTAR_POR_HORARIO = int(os.getenv("CLIPADOR_POSTAR_POR_HORARIO", "2") or 2)
 # Só começa a postar a partir desta data (AAAA-MM-DD); antes disso o Metricool cuida.
 POSTAR_DESDE = os.getenv("CLIPADOR_POSTAR_DESDE", "")
 # Quantos vídeos de CADA streamer montar em cada horário (pedido do Rodrigo em 29/11: todo dia às 18h,

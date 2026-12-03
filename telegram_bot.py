@@ -27,7 +27,7 @@ import nuvem
 import metricool
 import youtube
 from progresso import Progresso
-from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_STREAMER, POSTAR_DESDE, POSTAR_HORARIOS,
+from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_STREAMER, POSTAR_DESDE, POSTAR_HORARIOS, POSTAR_POR_HORARIO,
                     PRONTOS, STREAMERS,
                     TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, campeonato, tags, texto_proibido)
 
@@ -239,13 +239,13 @@ def _ja_publicados():
     return {int(x) for x in arq.read_text().split() if x.strip().isdigit()}
 
 
-def proximo_para_postar():
+def proximo_para_postar(pular=()):
     """Escolhe o próximo aprovado para o YouTube: mais novos primeiro (clipe mais recente,
     depois o número maior). Pedido do Rodrigo em 28/11."""
     fora = _ja_publicados()
     candidatos = []
     for v in banco.videos_por_status("aprovado"):
-        if v.get("youtube") or v["id"] in fora:
+        if v.get("youtube") or v["id"] in fora or v["id"] in pular:
             continue
         datas = [c["data"] or "" for c in banco.clipes_do_video(v["id"])]
         mais_novo = max(datas) if datas else ""
@@ -275,16 +275,19 @@ def _postagem_devida(agora):
 
 
 def postador():
-    """Nos horários de postagem, publica no YouTube o próximo vídeo aprovado."""
+    """Nos horários de postagem, publica os POSTAR_POR_HORARIO próximos vídeos aprovados (mais novos primeiro)."""
     while True:
         try:
             chave, feitos = _postagem_devida(datetime.now())
             if chave:
                 banco.definir_meta("postagens_feitas", json.dumps((feitos + [chave])[-20:]))
-                vid = proximo_para_postar()
-                if vid is None:
-                    avisar("📭 Hora de postar, mas não há vídeo aprovado na fila. Aprove alguns no Telegram.")
-                else:
+                tentados = set()
+                for _ in range(POSTAR_POR_HORARIO):
+                    vid = proximo_para_postar(pular=tentados)
+                    if vid is None:
+                        avisar("📭 Hora de postar, mas não há vídeo aprovado na fila. Aprove alguns no Telegram.")
+                        break
+                    tentados.add(vid)
                     print(f"[{chave}] postando vídeo {vid} no YouTube")
                     with _trabalho():
                         publicar_youtube(vid, TELEGRAM_CHAT_ID)

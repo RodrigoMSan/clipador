@@ -193,6 +193,7 @@ def publicar_youtube(vid, chat=None):
                                              tags=tags(v["streamer"]),
                                              prog=barra.atualizar)
         banco.atualizar_video(vid, youtube=link)
+        banco.definir_meta("ultimo_streamer_postado", v["streamer"])
         nuvem.salvar_estado(f"vídeo {vid} no YouTube")
         extra = ("\n\nO YouTube deixou como PRIVADO (o projeto do Google ainda não passou pela análise). "
                  "Abra o link e mude para Público.") if privacidade == "private" and youtube.PRIVACIDADE != "private" else ""
@@ -241,16 +242,23 @@ def _ja_publicados():
 
 def proximo_para_postar(pular=()):
     """Escolhe o próximo aprovado para o YouTube: mais novos primeiro (clipe mais recente,
-    depois o número maior). Pedido do Rodrigo em 28/11."""
+    depois o número maior), pedido do Rodrigo em 28/11; alternando streamers (05/12), para
+    sair um vídeo de cada um por horário quando houver fila dos dois."""
     fora = _ja_publicados()
-    candidatos = []
+    melhor = {}
     for v in banco.videos_por_status("aprovado"):
         if v.get("youtube") or v["id"] in fora or v["id"] in pular:
             continue
         datas = [c["data"] or "" for c in banco.clipes_do_video(v["id"])]
         mais_novo = max(datas) if datas else ""
-        candidatos.append((_inverso(mais_novo or "00000000"), -v["id"]))
-    return -min(candidatos)[1] if candidatos else None
+        chave = (_inverso(mais_novo or "00000000"), -v["id"])
+        if v["streamer"] not in melhor or chave < melhor[v["streamer"]]:
+            melhor[v["streamer"]] = chave
+    if not melhor:
+        return None
+    ultimo = banco.meta("ultimo_streamer_postado")
+    outros = [c for s, c in melhor.items() if s != ultimo]
+    return -min(outros or melhor.values())[1]
 
 
 def _inverso(data):

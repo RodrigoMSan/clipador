@@ -49,9 +49,20 @@ class _JaPostado(Exception):
     pass
 
 
+def _ultimo_streamer(con):
+    try:
+        r = con.execute("SELECT valor FROM meta WHERE chave='ultimo_streamer_postado'").fetchone()
+        return r[0] if r else None
+    except sqlite3.Error:
+        return None
+
+
 def escolher(con):
+    """Mais novos primeiro (pedido do Rodrigo em 28/11), alternando streamers (05/12):
+    se houver fila de outro streamer, o próximo vídeo é dele, para o Paulinho (campeonato)
+    e o alanzoka saírem um de cada por horário."""
     fora = ja_publicados()
-    melhor = None
+    melhor = {}  # streamer -> (chave, vídeo, clipes)
     for v in con.execute("SELECT * FROM videos WHERE status='aprovado' AND (youtube IS NULL OR youtube='') ORDER BY id"):
         if v["id"] in fora:
             continue
@@ -59,11 +70,16 @@ def escolher(con):
         clipes = [dict(r) for r in con.execute(
             f"SELECT titulo, data, views FROM clipes WHERE id IN ({','.join('?' * len(ids))})", ids)] if ids else []
         novo = max((c["data"] or "" for c in clipes), default="")
-        # mais novos primeiro (pedido do Rodrigo em 28/11): data do clipe mais recente, depois o número maior
+        # data do clipe mais recente, depois o número maior
         chave = (-int(novo or 0), -v["id"])
-        if melhor is None or chave < melhor[0]:
-            melhor = (chave, dict(v), clipes)
-    return melhor
+        atual = melhor.get(v["streamer"])
+        if atual is None or chave < atual[0]:
+            melhor[v["streamer"]] = (chave, dict(v), clipes)
+    if not melhor:
+        return None
+    ultimo = _ultimo_streamer(con)
+    outros = [m for s, m in melhor.items() if s != ultimo]
+    return min(outros or melhor.values(), key=lambda m: m[0])
 
 
 def _arg(nome):
@@ -212,6 +228,9 @@ def main():
             except Exception as e:
                 resultado.append(f"{rede.capitalize()} ERRO: {e}")
             con.commit()
+    con.execute("INSERT INTO meta (chave, valor) VALUES ('ultimo_streamer_postado', ?) "
+                "ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor", (v["streamer"],))
+    con.commit()
     con.close()
     git("add", "clipador.db", cwd=pasta / "estado")
     git("-c", "user.name=Clipador", "-c", "user.email=clipador@users.noreply.github.com",

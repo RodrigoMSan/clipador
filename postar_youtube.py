@@ -27,10 +27,13 @@ from pathlib import Path
 
 import requests
 
+import banco
+import conferir
+import ganchos
 import meta
 import midia
 import youtube
-from config import CURTO_REDES, garantir_hashtags, limpar_texto, nome, tags, titulo_bom
+from config import CURTO_REDES, garantir_hashtags, limpar_texto, nome, tags
 
 REPO = "https://github.com/RodrigoMSan/clipador"
 BASE = Path(__file__).resolve().parent
@@ -111,9 +114,22 @@ def _editar(arquivo, gancho, streamer=None, curto=False):
 
 
 def _clipes(con, v):
+    """Clipes do vídeo na ordem em que aparecem (a mesma da coluna falas)."""
     ids = json.loads(v["clipes"] or "[]")
-    return [dict(r) for r in con.execute(
-        f"SELECT titulo, data, views FROM clipes WHERE id IN ({','.join('?' * len(ids))})", ids)] if ids else []
+    por_id = {r["id"]: dict(r) for r in con.execute(
+        f"SELECT * FROM clipes WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
+    return [por_id[i] for i in ids if i in por_id]
+
+
+def _falas(con, v, clipes, arquivo):
+    """O que é dito em cada clipe (banco ou transcrição agora); guarda no banco para a próxima vez."""
+    falas = banco.falas(v)
+    if falas is None or len(falas) != len(clipes):
+        falas = conferir.falas_do_video(arquivo, len(clipes))
+        if falas is not None:
+            con.execute("UPDATE videos SET falas=? WHERE id=?", (json.dumps(falas, ensure_ascii=False), v["id"]))
+            con.commit()
+    return falas
 
 
 def main():
@@ -132,6 +148,11 @@ def main():
     db = pasta / "estado" / "clipador.db"
     con = sqlite3.connect(db)
     con.row_factory = sqlite3.Row
+    colunas = {r[1] for r in con.execute("PRAGMA table_info(videos)")}
+    for col in ("instagram", "facebook", "falas"):
+        if col not in colunas:
+            con.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT")
+    con.commit()
     gancho = (_arg("--gancho") or "").strip()
     so_editar = _arg("--so-editar")
     forcado = _arg("--video") or so_editar
@@ -146,14 +167,27 @@ def main():
         if not escolha:
             print("FILA_VAZIA: não há vídeo aprovado para postar.")
             return
-        _, v, clipes = escolha
+        _, v, _ = escolha
+        v = dict(con.execute("SELECT * FROM videos WHERE id=?", (v["id"],)).fetchone())
+        clipes = _clipes(con, v)
     if v.get("gancho"):  # escolhido pelo Rodrigo no Telegram
         gancho = v["gancho"]
     if "--proximo" in sys.argv:
         print(f"PROXIMO: vídeo {v['id']}" + (f" (gancho já escolhido: {v['gancho']})" if v.get("gancho") else ""))
-        for c in sorted(clipes, key=lambda c: -(c["views"] or 0)):
-            print(f"  clipe ({c['data']}, {c['views']} views): {c['titulo']}")
-        print(f"  legenda: {v['legenda']!r}")
+        falas = banco.falas(v)
+        if falas is None and v.get("url"):
+            original = pasta / f"video_{v['id']}.mp4"
+            _baixar(v["url"], original)
+            falas = _falas(con, v, clipes, original)
+        for i, c in enumerate(clipes):
+            fala = falas[i] if falas else None
+            ok = "título CONFERE" if conferir.confere(c["titulo"], fala, v["streamer"]) else "título NÃO confere"
+            print(f"  clipe {i + 1} ({c['data']}, {c['views']} views): {c['titulo']}  [{ok}]")
+            if fala is not None:
+                print(f"    fala: {fala[:400]!r}")
+        print("  gancho: fale só do que aparece/é dito acima; nada de promessa ou pergunta sobre o que não está no vídeo.")
+        print(f"  sugestões fiéis: {ganchos.sugerir(v['streamer'], clipes, falas)}")
+        print(f"  legenda: {conferir.legenda_fiel(v['legenda'], clipes, falas, v['streamer'])!r}")
         return
     if not v.get("url"):
         sys.exit(f"O vídeo {v['id']} não tem link público.")
@@ -164,13 +198,15 @@ def main():
                  "gere de novo antes de postar.")
     original = pasta / f"video_{v['id']}.mp4"
     _baixar(v["url"], original)
+    falas = _falas(con, v, clipes, original)
+    legenda_base = conferir.legenda_fiel(v["legenda"], clipes, falas, v["streamer"])
     arquivo, editado = _editar(original, gancho, v["streamer"])
     if so_editar:
         url = midia.publicar_arquivo(arquivo, f"video_{v['id']}_editado.mp4") if editado else v["url"]
         print(f"LINK: {url}")
         # legenda do TikTok já limpa e com as hashtags obrigatórias (campeonato)
         print("LEGENDA_TIKTOK: " + garantir_hashtags(v["streamer"], (f"{gancho}\n\n" if gancho else "")
-                                                     + (v["legenda"] or "")).replace("\n", " / "))
+                                                     + (legenda_base or "")).replace("\n", " / "))
         return
     url_publica = midia.publicar_arquivo(arquivo, f"video_{v['id']}_editado.mp4") if editado else v["url"]
     arquivo_curto, url_curta = arquivo, url_publica
@@ -182,20 +218,12 @@ def main():
 
     def versao(rede):  # (arquivo, link público) da versão que vai para a rede
         return (arquivo_curto, url_curta) if rede in CURTO_REDES else (arquivo, url_publica)
-    # título: o clipe mais visto cujo título é legível (pelo menos 8 letras/números)
-    por_views = sorted(clipes, key=lambda c: -(c["views"] or 0))
-    legiveis = [c for c in por_views if titulo_bom(c["titulo"])]
-    clipes_ordenados = (legiveis or por_views)[:1]
-    titulo, descricao = youtube.titulo_e_descricao(v, clipes_ordenados)
+    # título: o clipe mais visto cujo título confere com a fala (senão, título neutro); gancho manda
+    titulo, descricao = youtube.titulo_e_descricao(v, clipes, falas)
     gancho = limpar_texto(v["streamer"], gancho)
     if gancho:
         quem = nome(v["streamer"])
         titulo = f"{gancho[:100 - len(' | ' + quem + ' #shorts')]} | {quem} #shorts"
-    colunas = {r[1] for r in con.execute("PRAGMA table_info(videos)")}
-    for col in ("instagram", "facebook"):
-        if col not in colunas:
-            con.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT")
-    con.commit()
     v = dict(con.execute("SELECT * FROM videos WHERE id=?", (v["id"],)).fetchone())
 
     def ja_postado(rede):  # regra 14 do campeonato: nunca repetir o mesmo vídeo na mesma rede
@@ -216,7 +244,7 @@ def main():
         resultado.append(f"YouTube ERRO: {e}")
     con.commit()
     if meta.configurado():
-        legenda = garantir_hashtags(v["streamer"], (f"{gancho}\n\n" if gancho else "") + (v["legenda"] or titulo))
+        legenda = garantir_hashtags(v["streamer"], (f"{gancho}\n\n" if gancho else "") + (legenda_base or titulo))
         for rede, funcao in (("instagram", meta.instagram), ("facebook", meta.facebook)):
             if ja_postado(rede):
                 resultado.append(f"{rede.capitalize()} já postado antes, não repeti: {v[rede]}")

@@ -706,9 +706,13 @@ def rodar_bot():
     # CLIPADOR_GERAR="paulinholokobr:10" monta 10 vídeos desse streamer nesta execução (fila salva no banco)
     pedido = os.getenv("CLIPADOR_GERAR", "")
     if TELEGRAM_CHAT_ID and pedido and not banco.meta("lote", ""):
-        st, _, qtd = pedido.partition(":")
-        if st in STREAMERS:
-            banco.definir_meta("lote", json.dumps({"fila": [st] * int(qtd or 1)}))
+        fila = []
+        for parte in pedido.split(","):
+            st, _, qtd = parte.strip().partition(":")
+            if st in STREAMERS:
+                fila += [st] * int(qtd or 1)
+        if fila:
+            banco.definir_meta("lote", json.dumps({"fila": fila}))
     if TELEGRAM_CHAT_ID:
         em_fundo(continuar_lote)
     if TELEGRAM_CHAT_ID and HORARIOS:

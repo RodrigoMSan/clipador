@@ -640,7 +640,7 @@ def avisar_estoque_baixo():
 
 
 def _horario_devido(agora):
-    """Devolve o horário de hoje que já passou (há menos de 3 h) e ainda não foi feito."""
+    """Devolve o horário de hoje que já passou (há menos de 4 h; a tarefa na nuvem roda 18h25 e 21h25) e ainda não foi feito."""
     feitos = json.loads(banco.meta("horarios_feitos", "[]"))
     for h in HORARIOS:
         try:
@@ -649,7 +649,7 @@ def _horario_devido(agora):
             continue
         alvo = agora.replace(hour=hh, minute=mm, second=0, microsecond=0)
         chave = alvo.strftime("%Y-%m-%d %H:%M")
-        if 0 <= (agora - alvo).total_seconds() < 3 * 3600 and chave not in feitos:
+        if 0 <= (agora - alvo).total_seconds() < 4 * 3600 and chave not in feitos:
             return chave, feitos
     return None, feitos
 
@@ -706,9 +706,13 @@ def rodar_bot():
     # CLIPADOR_GERAR="paulinholokobr:10" monta 10 vídeos desse streamer nesta execução (fila salva no banco)
     pedido = os.getenv("CLIPADOR_GERAR", "")
     if TELEGRAM_CHAT_ID and pedido and not banco.meta("lote", ""):
-        st, _, qtd = pedido.partition(":")
-        if st in STREAMERS:
-            banco.definir_meta("lote", json.dumps({"fila": [st] * int(qtd or 1)}))
+        fila = []
+        for parte in pedido.split(","):
+            st, _, qtd = parte.strip().partition(":")
+            if st in STREAMERS:
+                fila += [st] * int(qtd or 1)
+        if fila:
+            banco.definir_meta("lote", json.dumps({"fila": fila}))
     if TELEGRAM_CHAT_ID:
         em_fundo(continuar_lote)
     if TELEGRAM_CHAT_ID and HORARIOS:

@@ -1,6 +1,7 @@
 yt-dlp
 opencv-python-headless<5
 requests
+curl_cffi
 python-dotenv
 requests-toolbelt
 faster-whisper

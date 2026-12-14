@@ -1,12 +1,15 @@
 """Posta o próximo vídeo aprovado no YouTube e, com META_TOKEN, nos Reels do Instagram e do Facebook,
 sem o bot ligado (usado quando o Actions está fora).
 
-Lê o estado do ramo `estado`, escolhe o próximo aprovado (clipes dos últimos 3 dias primeiro,
-depois o portfólio por número), baixa o 1080p das Releases, envia ao YouTube, grava o link no
+Lê o estado do ramo `estado`, escolhe o próximo aprovado (mais novos primeiro: clipe mais recente,
+depois o número maior), baixa o 1080p das Releases, envia ao YouTube, grava o link no
 banco (coluna youtube) e salva o estado de volta no ramo `estado`.
 
 Precisa de YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET e YOUTUBE_REFRESH_TOKEN no ambiente.
 Antes de enviar, aplica o acabamento "editado" (editar.py): corta pausas, gancho e legenda na tela.
+O gancho escolhido pelo Rodrigo no Telegram (coluna gancho) vale mais que o --gancho.
+Com CLIPADOR_CURTO_REDES (ex.: youtube,instagram,facebook) essas redes recebem a versão curta
+(só o clipe mais forte); o TikTok recebe sempre a longa.
 
 Uso:
   python postar_youtube.py --proximo                 mostra o próximo vídeo da fila (para escrever o gancho)
@@ -27,6 +30,7 @@ import requests
 import meta
 import midia
 import youtube
+from config import CURTO_REDES, garantir_hashtags, limpar_texto, nome, tags, titulo_bom
 
 REPO = "https://github.com/RodrigoMSan/clipador"
 BASE = Path(__file__).resolve().parent
@@ -41,10 +45,24 @@ def ja_publicados():
     return {int(x) for x in arq.read_text().split() if x.isdigit()} if arq.exists() else set()
 
 
+class _JaPostado(Exception):
+    pass
+
+
+def _ultimo_streamer(con):
+    try:
+        r = con.execute("SELECT valor FROM meta WHERE chave='ultimo_streamer_postado'").fetchone()
+        return r[0] if r else None
+    except sqlite3.Error:
+        return None
+
+
 def escolher(con):
-    limite = (datetime.now() - timedelta(days=3)).strftime("%Y%m%d")
+    """Mais novos primeiro (pedido do Rodrigo em 28/11), alternando streamers (05/12):
+    se houver fila de outro streamer, o próximo vídeo é dele, para o Paulinho (campeonato)
+    e o alanzoka saírem um de cada por horário."""
     fora = ja_publicados()
-    melhor = None
+    melhor = {}  # streamer -> (chave, vídeo, clipes)
     for v in con.execute("SELECT * FROM videos WHERE status='aprovado' AND (youtube IS NULL OR youtube='') ORDER BY id"):
         if v["id"] in fora:
             continue
@@ -52,10 +70,16 @@ def escolher(con):
         clipes = [dict(r) for r in con.execute(
             f"SELECT titulo, data, views FROM clipes WHERE id IN ({','.join('?' * len(ids))})", ids)] if ids else []
         novo = max((c["data"] or "" for c in clipes), default="")
-        chave = (0, -int(novo or 0), v["id"]) if novo >= limite else (1, 0, v["id"])
-        if melhor is None or chave < melhor[0]:
-            melhor = (chave, dict(v), clipes)
-    return melhor
+        # data do clipe mais recente, depois o número maior
+        chave = (-int(novo or 0), -v["id"])
+        atual = melhor.get(v["streamer"])
+        if atual is None or chave < atual[0]:
+            melhor[v["streamer"]] = (chave, dict(v), clipes)
+    if not melhor:
+        return None
+    ultimo = _ultimo_streamer(con)
+    outros = [m for s, m in melhor.items() if s != ultimo]
+    return min(outros or melhor.values(), key=lambda m: m[0])
 
 
 def _arg(nome):
@@ -73,12 +97,12 @@ def _baixar(url, destino):
                 f.write(pedaco)
 
 
-def _editar(arquivo, gancho):
+def _editar(arquivo, gancho, streamer=None, curto=False):
     """Devolve o arquivo editado; se a edição falhar, segue com o original."""
     try:
         import editar
-        saida = arquivo.with_name(arquivo.stem + "_editado.mp4")
-        info = editar.editar(arquivo, saida, gancho)
+        saida = arquivo.with_name(arquivo.stem + ("_curto" if curto else "_editado") + ".mp4")
+        info = editar.editar(arquivo, saida, gancho, streamer=streamer, curto=curto)
         print(f"Edição: {info}")
         return saida, True
     except Exception as e:
@@ -151,53 +175,90 @@ def main():
             print("FILA_VAZIA: não há vídeo aprovado para postar.")
             return
         _, v, clipes = escolha
+    if v.get("gancho"):  # escolhido pelo Rodrigo no Telegram
+        gancho = v["gancho"]
     if "--proximo" in sys.argv:
-        print(f"PROXIMO: vídeo {v['id']}")
+        print(f"PROXIMO: vídeo {v['id']}" + (f" (gancho já escolhido: {v['gancho']})" if v.get("gancho") else ""))
         for c in sorted(clipes, key=lambda c: -(c["views"] or 0)):
             print(f"  clipe ({c['data']}, {c['views']} views): {c['titulo']}")
         print(f"  legenda: {v['legenda']!r}")
         return
     if not v.get("url"):
         sys.exit(f"O vídeo {v['id']} não tem link público.")
+    outros = [r[0] for r in con.execute("SELECT id FROM videos WHERE url=? AND id<>?", (v["url"], v["id"]))]
+    if outros:
+        # o link guarda só o último vídeo enviado com esse nome: postar daria o vídeo de outro id
+        sys.exit(f"LINK_REPETIDO: o vídeo {v['id']} tem o mesmo link dos vídeos {outros}; "
+                 "gere de novo antes de postar.")
     original = pasta / f"video_{v['id']}.mp4"
     _baixar(v["url"], original)
-    arquivo, editado = _editar(original, gancho)
+    arquivo, editado = _editar(original, gancho, v["streamer"])
     if so_editar:
         url = midia.publicar_arquivo(arquivo, f"video_{v['id']}_editado.mp4") if editado else v["url"]
         print(f"LINK: {url}")
+        # legenda do TikTok já limpa e com as hashtags obrigatórias (campeonato)
+        print("LEGENDA_TIKTOK: " + garantir_hashtags(v["streamer"], (f"{gancho}\n\n" if gancho else "")
+                                                     + (v["legenda"] or "")).replace("\n", " / "))
         return
     url_publica = midia.publicar_arquivo(arquivo, f"video_{v['id']}_editado.mp4") if editado else v["url"]
+    arquivo_curto, url_curta = arquivo, url_publica
+    if CURTO_REDES and editado:
+        curto, ok = _editar(original, gancho, v["streamer"], curto=True)
+        if ok:
+            arquivo_curto = curto
+            url_curta = midia.publicar_arquivo(curto, f"video_{v['id']}_curto.mp4")
+
+    def versao(rede):  # (arquivo, link público) da versão que vai para a rede
+        return (arquivo_curto, url_curta) if rede in CURTO_REDES else (arquivo, url_publica)
     # título: o clipe mais visto cujo título é legível (pelo menos 8 letras/números)
     por_views = sorted(clipes, key=lambda c: -(c["views"] or 0))
-    legiveis = [c for c in por_views if sum(ch.isalnum() for ch in (c["titulo"] or "")) >= 8]
+    legiveis = [c for c in por_views if titulo_bom(c["titulo"])]
     clipes_ordenados = (legiveis or por_views)[:1]
     titulo, descricao = youtube.titulo_e_descricao(v, clipes_ordenados)
+    gancho = limpar_texto(v["streamer"], gancho)
     if gancho:
-        titulo = f"{gancho[:100 - len(' | ' + v['streamer'] + ' #shorts')]} | {v['streamer']} #shorts"
+        quem = nome(v["streamer"])
+        titulo = f"{gancho[:100 - len(' | ' + quem + ' #shorts')]} | {quem} #shorts"
     colunas = {r[1] for r in con.execute("PRAGMA table_info(videos)")}
     for col in ("instagram", "facebook"):
         if col not in colunas:
             con.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT")
+    con.commit()
+    v = dict(con.execute("SELECT * FROM videos WHERE id=?", (v["id"],)).fetchone())
+
+    def ja_postado(rede):  # regra 14 do campeonato: nunca repetir o mesmo vídeo na mesma rede
+        return str(v.get(rede) or "").startswith("http")
+
     resultado = []
     try:
-        link, privacidade = youtube.publicar(str(arquivo), titulo, descricao,
-                                             tags=[v["streamer"], "twitch", "clipes", "shorts"])
+        if ja_postado("youtube"):
+            raise _JaPostado(v["youtube"])
+        link, privacidade = youtube.publicar(str(versao("youtube")[0]), titulo, descricao,
+                                             tags=tags(v["streamer"]))
         con.execute("UPDATE videos SET youtube=? WHERE id=?", (link, v["id"]))
         resultado.append(f"YouTube {link} ({privacidade})")
+    except _JaPostado as e:
+        resultado.append(f"YouTube já postado antes, não repeti: {e}")
     except Exception as e:
         con.execute("UPDATE videos SET youtube=? WHERE id=?", (f"erro: {str(e)[:200]}", v["id"]))
         resultado.append(f"YouTube ERRO: {e}")
     con.commit()
     if meta.configurado():
-        legenda = (f"{gancho}\n\n" if gancho else "") + (v["legenda"] or titulo)
+        legenda = garantir_hashtags(v["streamer"], (f"{gancho}\n\n" if gancho else "") + (v["legenda"] or titulo))
         for rede, funcao in (("instagram", meta.instagram), ("facebook", meta.facebook)):
+            if ja_postado(rede):
+                resultado.append(f"{rede.capitalize()} já postado antes, não repeti: {v[rede]}")
+                continue
             try:
-                link_rede = funcao(url_publica, legenda)
+                link_rede = funcao(versao(rede)[1], legenda)
                 con.execute(f"UPDATE videos SET {rede}=? WHERE id=?", (link_rede, v["id"]))
                 resultado.append(f"{rede.capitalize()} {link_rede}")
             except Exception as e:
                 resultado.append(f"{rede.capitalize()} ERRO: {e}")
             con.commit()
+    con.execute("INSERT INTO meta (chave, valor) VALUES ('ultimo_streamer_postado', ?) "
+                "ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor", (v["streamer"],))
+    con.commit()
     con.close()
     salvar_links(pasta / "estado", v["id"])
     print(f"POSTADO: vídeo {v['id']} | {titulo} | " + " | ".join(resultado))

@@ -93,7 +93,7 @@ def avisar(texto, chat=None):
 
 def sugestoes_gancho(vid):
     v = banco.video(vid)
-    return ganchos.sugerir(v["streamer"], banco.clipes_do_video(vid)) if v else []
+    return ganchos.sugerir(v["streamer"], banco.clipes_do_video(vid), banco.falas(v)) if v else []
 
 
 def botoes_gancho(vid):

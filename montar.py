@@ -16,6 +16,7 @@ import re
 import cv2
 
 import banco
+import conferir
 from progresso import SemProgresso
 from config import (BASE, BRUTOS, CLIPE_MIN, DADOS, DIVISAO, DIVISAO_Y, DURACAO_MAX, DURACAO_MIN,
                     FACECAM_SO_NO_CANTO, FOLGA_CORTES, FONTE, NOSSO_ARROBA, PRONTOS, arte_divisao, campeonato,
@@ -431,13 +432,13 @@ def aplicar_lower(entrada, streamer, saida, prog=None, etapa="Colocando o lower"
 
 # ---------- 5. tudo junto ----------
 
-def legenda_sugerida(streamer, clipes):
+def legenda_sugerida(streamer, clipes, falas=None):
+    """1ª linha: só os títulos de clipe que conferem com o que é dito no trecho (conferir.py, 13/12/2026);
+    nenhum confere -> título neutro (quem + jogo). Regra 10 do campeonato: ligada ao corte, em português."""
+    bons = [t for t in conferir.titulos_fieis(clipes, falas, streamer) if titulo_bom(t)][:3]
+    titulos = " | ".join(bons) or conferir.titulo_neutro(streamer, clipes)
     if campeonato(streamer):
-        # Regra 10: legenda ligada ao corte, em português; títulos ruins ("pp") ou com aposta/link ficam de fora
-        bons = [c["titulo"].strip() for c in clipes if titulo_bom(c["titulo"])][:3]
-        titulos = " | ".join(bons) or f"Melhores momentos da live do {credito(streamer)}"
         return f"{titulos}\n\nCortes das lives do {credito(streamer)}\n{hashtags(streamer)}"
-    titulos = " | ".join(c["titulo"] for c in clipes[:3])
     return f"{titulos}\n\nClipes de {credito(streamer)}\n{hashtags(streamer)}"
 
 
@@ -451,7 +452,7 @@ def gerar_video(streamer, prog=None):
     n = len(clipes)
     fatia = 88 / n  # 0–88% para os clipes, o resto para lower, transições e junção
     with tempfile.TemporaryDirectory() as tmp:
-        partes, layouts, cortes = [], [], []
+        partes, layouts, cortes, falas = [], [], [], []
         for i, c in enumerate(clipes):
             ini = i * fatia
             baixar(c, lambda p, e: prog(ini + fatia * 0.3 * p / 100, e),
@@ -460,7 +461,12 @@ def gerar_video(streamer, prog=None):
             bruto = BRUTOS / f"{c['id']}.mp4"
             pontos = volume_por_tempo(bruto)
             inicio = inicio_no_pico(pontos, duracao(bruto)) if i == 0 else 0.0
-            titulo = c["titulo"] if i > 0 and titulo_bom(c["titulo"]) else None
+            # o que é dito no trecho que entra no vídeo: o título do clipe só aparece se confere com isso
+            falas.append(conferir.transcrever(bruto, inicio))
+            titulo = None
+            if i > 0 and titulo_bom(c["titulo"]) and conferir.confere(c["titulo"], falas[-1], streamer) \
+                    and not conferir.promete(c["titulo"]):
+                titulo = conferir.sem_pergunta(c["titulo"])
             parte = Path(tmp) / f"{i:02d}.mp4"
             layouts.append(montar_clipe(bruto, streamer, parte,
                                         lambda p, e: prog(ini + fatia * (0.3 + 0.7 * p / 100), e),
@@ -487,7 +493,8 @@ def gerar_video(streamer, prog=None):
         saida = PRONTOS / nome
         com_transicoes(juntos, cortes[:-1], saida, cortes)
     dur = duracao(saida)
-    vid = banco.criar_video(streamer, clipes, saida, dur, legenda_sugerida(streamer, clipes))
+    falas = None if any(f is None for f in falas) else falas
+    vid = banco.criar_video(streamer, clipes, saida, dur, legenda_sugerida(streamer, clipes, falas), falas)
     prog(100, f"Vídeo #{vid} pronto ({dur:.0f}s)")
     print(f"Vídeo {vid}: {saida.name} ({dur:.0f}s, {len(clipes)} clipes, layouts: {'; '.join(layouts)})")
     return vid

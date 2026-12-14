@@ -10,7 +10,9 @@ from pathlib import Path
 
 import requests
 
-from config import campeonato, garantir_hashtags, limpar_texto, nome, titulo_bom
+import banco
+import conferir
+from config import garantir_hashtags, limpar_texto, nome, titulo_bom
 
 CLIENT_ID = os.getenv("YOUTUBE_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("YOUTUBE_CLIENT_SECRET", "")
@@ -34,18 +36,22 @@ def _token_de_acesso():
     return dados["access_token"]
 
 
-def titulo_e_descricao(video, clipes):
-    """Título curto (até 100 caracteres) com #shorts; a legenda vira a descrição."""
+def titulo_e_descricao(video, clipes, falas=None):
+    """Título curto (até 100 caracteres) com #shorts; a legenda vira a descrição.
+    Só usa título de clipe que confere com o que é dito no vídeo (conferir.py, 13/12/2026): o do clipe
+    mais visto entre os que conferem; nenhum confere -> título neutro (quem + jogo). falas: transcrição
+    de cada clipe, na ordem de `clipes` (padrão: a guardada no banco)."""
     quem = nome(video["streamer"])
-    base = clipes[0]["titulo"] if clipes else ""
-    if campeonato(video["streamer"]):
-        bons = [c["titulo"] for c in clipes if titulo_bom(c["titulo"])]
-        base = limpar_texto(video["streamer"], bons[0] if bons else "")
-    base = base or f"Melhores momentos de {quem}"
+    falas = falas if falas is not None else banco.falas(video)
+    pares = sorted(zip(clipes, falas or [None] * len(clipes)), key=lambda p: -(p[0].get("views") or 0))
+    fieis = [t for t in conferir.titulos_fieis([c for c, _ in pares], [f for _, f in pares], video["streamer"])
+             if titulo_bom(t)] if falas else []
+    base = limpar_texto(video["streamer"], fieis[0] if fieis else "") or conferir.titulo_neutro(video["streamer"], clipes)
     titulo = f"{base.strip()} | {quem} #shorts"
     if len(titulo) > 100:
         titulo = base.strip()[: 100 - len(f" | {quem} #shorts") - 1] + f"… | {quem} #shorts"
-    return titulo, garantir_hashtags(video["streamer"], video["legenda"])
+    legenda = conferir.legenda_fiel(video["legenda"], clipes, falas, video["streamer"])
+    return titulo, garantir_hashtags(video["streamer"], legenda)
 
 
 def publicar(arquivo, titulo, descricao, tags=(), prog=None):

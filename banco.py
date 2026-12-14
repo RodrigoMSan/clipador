@@ -45,6 +45,7 @@ def conectar():
     for tabela, coluna in (("videos", "url"),      # link público do vídeo em 1080p (versão na nuvem)
                            ("videos", "youtube"),  # link do Short publicado
                            ("videos", "gancho"),   # título da faixa amarela escolhido no Telegram
+                           ("videos", "falas"),    # JSON: o que é dito em cada clipe (confere títulos)
                            ("clipes", "jogo")):    # categoria na Twitch/Kick (arte da divisão)
         if coluna not in {r[1] for r in con.execute(f"PRAGMA table_info({tabela})")}:
             try:
@@ -87,12 +88,12 @@ def clipes_livres(streamer):
         )]
 
 
-def criar_video(streamer, clipes, arquivo, duracao, legenda):
+def criar_video(streamer, clipes, arquivo, duracao, legenda, falas=None):
     with conectar() as con:
         cur = con.execute(
-            "INSERT INTO videos (streamer, clipes, arquivo, duracao, legenda, criado_em) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO videos (streamer, clipes, arquivo, duracao, legenda, criado_em, falas) VALUES (?,?,?,?,?,?,?)",
             (streamer, json.dumps([c["id"] for c in clipes]), str(arquivo), duracao, legenda,
-             datetime.now().isoformat(timespec="seconds")),
+             datetime.now().isoformat(timespec="seconds"), json.dumps(falas, ensure_ascii=False) if falas else None),
         )
         vid = cur.lastrowid
         con.executemany("UPDATE clipes SET usado_em=? WHERE id=?", [(vid, c["id"]) for c in clipes])
@@ -131,3 +132,12 @@ def clipes_do_video(vid):
         por_id = {r["id"]: dict(r) for r in con.execute(
             f"SELECT * FROM clipes WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
     return [por_id[i] for i in ids if i in por_id]
+
+
+def falas(v):
+    """Transcrição de cada clipe do vídeo (lista na ordem dos clipes) ou None se não foi feita."""
+    try:
+        f = json.loads((v or {}).get("falas") or "null")
+    except ValueError:
+        return None
+    return f if isinstance(f, list) and all(isinstance(x, str) for x in f) else None

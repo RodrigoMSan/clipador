@@ -36,6 +36,7 @@ def restaurar_estado():
     tem_ramo = _rodar("git", "fetch", "origin", RAMO, checar=False).returncode == 0
     if PASTA_ESTADO.exists():
         shutil.rmtree(PASTA_ESTADO)
+    _rodar("git", "worktree", "prune", checar=False)  # apaga o registro de uma execução anterior na mesma máquina
     if tem_ramo:
         _rodar("git", "worktree", "add", "-B", RAMO, str(PASTA_ESTADO), f"origin/{RAMO}")
         salvo = PASTA_ESTADO / "clipador.db"

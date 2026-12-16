@@ -27,7 +27,7 @@ import nuvem
 import metricool
 import youtube
 from progresso import Progresso
-from config import (APROVADOS, BASE, HORARIOS, MAX_MINUTOS, NA_NUVEM, POR_STREAMER, POSTAR_DESDE, POSTAR_HORARIOS, POSTAR_POR_HORARIO,
+from config import (APROVADOS, BASE, HORARIOS, JANELA_MIN, MAX_MINUTOS, NA_NUVEM, POR_STREAMER, POSTAR_DESDE, POSTAR_HORARIOS, POSTAR_POR_HORARIO,
                     PRONTOS, STREAMERS,
                     TELEGRAM_CHAT_ID, TELEGRAM_TOKEN, campeonato, tags, texto_proibido)
 
@@ -40,6 +40,7 @@ MOTIVOS = {
 }
 _ocupado = threading.Lock()
 _fim_do_turno = None  # hora (time.time) em que o turno na nuvem acaba
+_ultimo_envio = 0.0  # hora (time.time) do último vídeo mandado para aprovar
 _inicio = time.time()
 MAX_LOTE_MIN = float(os.getenv("CLIPADOR_MAX_LOTE_MIN", "45"))  # por execução; o resto fica para a próxima
 _ativos = 0
@@ -343,6 +344,8 @@ def enviar_para_aprovacao(vid, prog=None, tentativas=4):
                 raise RuntimeError(f"Não consegui enviar o vídeo #{vid} depois de {tentativas} tentativas. "
                                    f"Verifique a internet e mande /pendentes. Detalhe: {ultimo_erro[:200]}")
             time.sleep(5 * t)
+    global _ultimo_envio
+    _ultimo_envio = time.time()
     prog(100, f"Vídeo #{vid} enviado. Aprove logo abaixo 👇", True)
     banco.atualizar_video(vid, status="aguardando", telegram_msg=r["result"]["message_id"])
     nuvem.salvar_estado(f"vídeo {vid} enviado")
@@ -724,11 +727,17 @@ def rodar_bot():
     print("Bot rodando. Ctrl+C para parar.")
     offset = 0
     while True:
-        if fim and time.time() > fim and not _ocupado.locked() and _ativos == 0:
+        # Janela para os botões: fica ligado JANELA_MIN minutos depois do último vídeo enviado
+        fim_agora = max(fim, _ultimo_envio + JANELA_MIN * 60) if fim and _ultimo_envio and JANELA_MIN else fim
+        if fim_agora and time.time() > fim_agora and not _ocupado.locked() and _ativos == 0:
             break
         try:
-            espera = 50 if not fim else max(1, min(50, int(fim - time.time())))
+            espera = 50 if not fim_agora else max(1, min(50, int(fim_agora - time.time())))
             r = requests.get(f"{API}/getUpdates", params={"offset": offset, "timeout": espera}, timeout=espera + 10).json()
+            if fim and r.get("error_code") == 409:
+                # Outra execução (a da próxima hora) já está escutando: esta encerra e deixa com ela
+                print("Outra execução assumiu o Telegram; encerrando este turno.")
+                break
             for u in r.get("result", []):
                 offset = u["update_id"] + 1
                 try:

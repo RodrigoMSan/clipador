@@ -215,6 +215,8 @@ for p in (DADOS, BRUTOS, PRONTOS, APROVADOS):
 NO_GITHUB_ACTIONS = os.getenv("GITHUB_ACTIONS") == "true"
 NA_NUVEM = NO_GITHUB_ACTIONS or os.getenv("CLIPADOR_NUVEM", "").lower() == "true"
 MAX_MINUTOS = float(os.getenv("CLIPADOR_MAX_MINUTOS", "0"))  # 0 = sem limite
+# Depois de mandar um vídeo, o bot fica escutando os botões mais este tempo (minutos) antes de desligar
+JANELA_MIN = float(os.getenv("CLIPADOR_JANELA_MIN", "0"))
 
 # Telegram (crie o bot no @BotFather e coloque o token no .env)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")

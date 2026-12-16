@@ -19,6 +19,8 @@ export CLIPADOR_ARROBA="${CLIPADOR_ARROBA:-@clipador}"
 export CLIPADOR_HORARIOS="${CLIPADOR_HORARIOS:-18:00}"
 export CLIPADOR_POR_HORARIO="${CLIPADOR_POR_HORARIO:-2}"
 export CLIPADOR_MAX_MINUTOS="${CLIPADOR_MAX_MINUTOS:-3}"
+# Depois de mandar vídeo, fica 1 hora escutando os botões antes de desligar
+export CLIPADOR_JANELA_MIN="${CLIPADOR_JANELA_MIN:-60}"
 export CLIPADOR_MAX_LOTE_MIN="${CLIPADOR_MAX_LOTE_MIN:-40}"
 # Sem postar daqui (evita postar em dobro com a tarefa das 12h/18h)
 export CLIPADOR_POSTAR=""
